@@ -14,7 +14,7 @@ NestJS 11, Prisma 7 y Postgres. Monolito modular, pensado para un contenedor en 
 | 1. Base | Hecho en local: módulos, CI, Docker, `/api/status`, registros con lista cerrada. Falta staging y OpenTelemetry. |
 | 2. Cuentas | Hecho del lado del servidor: verificación del JWT, guarda global, tabla `users` y eliminación de cuenta. Falta el proyecto de Supabase, la revocación de Apple y el acceso en la app. |
 | 3. IA con proveedor simulado | Hecho: los dos endpoints del proxy local, permisos, cuotas, tope de gasto e idempotencia. Ninguna llamada a un proveedor real. |
-| 4. Proveedor real en staging | Adaptadores de OpenAI y Anthropic escritos y probados con transporte simulado. Falta staging, las claves y la primera llamada real. |
+| 4. Proveedor real en staging | Adaptador de OpenRouter escrito y probado con transporte simulado. Falta staging, la clave y la primera llamada real. |
 
 ## Arranque local
 
@@ -126,18 +126,24 @@ Después de la llamada se ajusta la reserva con el consumo real. Una respuesta d
 | Ritmo por persona, entre ambas funciones | 6 por minuto |
 | Tope de gasto | 2 USD al día, 20 USD al mes |
 
-Los periodos son UTC. Cada contador se comprueba e incrementa en una sola sentencia, así que dos llamadas simultáneas no pueden tomar el mismo último lugar. Los precios por modelo y la reserva por llamada están en [`configuration.ts`](src/config/configuration.ts) y salen del plan: son estimados hasta la fase 0.
+Los periodos son UTC. Cada contador se comprueba e incrementa en una sola sentencia, así que dos llamadas simultáneas no pueden tomar el mismo último lugar. La reserva por llamada sale del plan y es un estimado hasta la fase 0; el gasto real es el que informa OpenRouter en cada respuesta.
 
-Cada función tiene su proveedor, elegido con `AI_GARMENT_PROVIDER` y `AI_OUTFIT_PROVIDER`:
+Los modelos pasan por [OpenRouter](https://openrouter.ai), así que se cambian por configuración, sin tocar código ni depender de un proveedor:
 
-| Función | Proveedores | Adaptador |
+| Variable | Valor por defecto | Para qué |
 |---|---|---|
-| Analizar foto | `simulated`, `openai` | [`openai.provider.ts`](src/modules/ai/providers/openai.provider.ts): Responses API con `store: false`, salida con esquema estricto y la foto en línea. |
-| Elegir outfit | `simulated`, `anthropic` | [`anthropic.provider.ts`](src/modules/ai/providers/anthropic.provider.ts): Messages API con salida estructurada, esfuerzo `low` y respaldo del servidor ante rechazos (`fallbacks: "default"`). |
+| `AI_GARMENT_PROVIDER`, `AI_OUTFIT_PROVIDER` | `simulated` | `openrouter` para llamadas reales. `simulated` responde sin llamar a nadie y no puede encenderse en producción. |
+| `AI_GARMENT_MODEL` | `anthropic/claude-opus-5.5` | Cualquier modelo de OpenRouter con entrada de imagen y salida estructurada. |
+| `AI_OUTFIT_MODEL` | `anthropic/claude-opus-5.5` | Cualquier modelo de OpenRouter con salida estructurada. |
+| `AI_*_REASONING_EFFORT` | `low` | `default` no lo envía: hace falta con un modelo sin razonamiento. Opus 5.5 no acepta `none`. |
+| `AI_*_RESERVE_MICROUSD` | `40000` y `34000` | Lo que se aparta del presupuesto antes de cada llamada. Debe cubrir la llamada más cara del modelo elegido: bájala al pasar a un modelo más barato. |
+| `OPENROUTER_API_KEY` | | Obligatoria con `openrouter`. |
 
-`simulated` devuelve respuestas fijas sin llamar a nadie y no puede encenderse en producción. Un proveedor real exige su clave (`OPENAI_API_KEY` o `ANTHROPIC_API_KEY`) y un modelo suyo; el arranque falla si no. Una foto nunca puede ir al proveedor de elegir outfit, ni al revés.
+Cada petición lleva `provider.require_parameters: true`, para fallar en lugar de ignorar el esquema de respuesta, y `data_collection: "deny"`, para excluir a los proveedores que guardan o entrenan con los datos. La respuesta se valida igual con cualquier modelo.
 
-Los adaptadores no reintentan (un reintento gastaría fuera de la reserva), apagan el registro de su SDK y convierten cualquier error en un `ProviderError` que solo conserva el código HTTP, porque el error del SDK puede llevar la foto. Un error con código no se cobra; una conexión cortada o un tiempo agotado se cobran al estimado. Si Anthropic responde con un modelo sustituto, se cobra el estimado, porque ese modelo tiene otro precio.
+El permiso de la persona nombra a OpenRouter y al autor del modelo, por ejemplo `openrouter:anthropic`. Cambiar a otro modelo del mismo autor no vuelve a pedirlo; cambiar de autor sí.
+
+El adaptador ([`openrouter.provider.ts`](src/modules/ai/providers/openrouter.provider.ts)) no reintenta, porque un reintento gastaría fuera de la reserva, y convierte cualquier error en un `ProviderError` que solo conserva el código HTTP: el cuerpo del error puede citar la petición. Se cobra el costo que informa OpenRouter. Sin ese dato, o ante un tiempo agotado o una conexión cortada, se cobra la reserva.
 
 El vocabulario de categorías, colores, ocasiones y estilos de [`wardrobe-vocabulary.ts`](src/modules/ai/contracts/wardrobe-vocabulary.ts) es una copia del de la app (`src/domain/types.ts`). Un valor nuevo allá debe añadirse aquí.
 
@@ -170,7 +176,7 @@ Lo que necesita una cuenta o una decisión del titular:
 - Repositorio en GitHub. El CI no se ha ejecutado allí.
 - Revocación de tokens de Sign in with Apple al eliminar la cuenta. Requiere la llave de Apple Developer.
 - Enlace web para solicitar la eliminación, que pide Google Play.
-- Claves de OpenAI y Anthropic en Secret Manager, con un límite de gasto propio en cada proveedor, y la primera llamada real de cada función (fase 0).
+- Clave de OpenRouter en Secret Manager, con un límite de gasto en la cuenta, y la primera llamada real de cada función (fase 0): confirmar que los modelos elegidos existen con esos nombres, que `usage.cost` viene en dólares y cuánto cuesta cada llamada.
 - Cambios en la app: sesión e `Idempotency-Key` en las llamadas, pantalla de permiso, consulta de `/api/status` y reducción de la foto.
 - Comprobar en el servidor que la foto llega sin metadatos. Hoy se confía en que la app la re-codifica.
 - OpenTelemetry hacia Grafana Cloud. Hoy los registros van a la salida estándar en JSON.
@@ -178,4 +184,4 @@ Lo que necesita una cuenta o una decisión del titular:
 
 Límite conocido: si el proceso muere entre la reserva y el ajuste, esa reserva queda tomada hasta que caduca su periodo. Falla hacia el lado seguro, pero no hay una tarea que la libere antes.
 
-Sin verificar: los precios y tokens de cada modelo, cualquier llamada a un proveedor real (las pruebas de los adaptadores comprueban lo que se enviaría y cómo se lee la respuesta, con respuestas fabricadas según la documentación de cada API), el claim `amr` de un token real de Supabase, la migración sobre un Postgres de Supabase y el arranque en frío en Cloud Run. Las dos imágenes se construyeron y arrancaron en local con `--build-arg NODE_IMAGE=node:22-alpine`, porque Docker Hub no respondió al pedir la de Node 24; falta repetirlo con la imagen por defecto. La imagen de la API pesa 533 MB sin optimizar.
+Sin verificar: los precios y tokens de cada modelo, cualquier llamada a OpenRouter (las pruebas del adaptador comprueban lo que se enviaría y cómo se lee la respuesta, con respuestas fabricadas según su documentación), el claim `amr` de un token real de Supabase, la migración sobre un Postgres de Supabase y el arranque en frío en Cloud Run. Las dos imágenes se construyeron y arrancaron en local con `--build-arg NODE_IMAGE=node:22-alpine`, porque Docker Hub no respondió al pedir la de Node 24; falta repetirlo con la imagen por defecto. La imagen de la API pesa 533 MB sin optimizar.

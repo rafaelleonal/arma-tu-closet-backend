@@ -2,17 +2,36 @@ import type { AiFunction } from '../shared/ai/ai-function';
 
 export type NodeEnv = 'development' | 'test' | 'production';
 
+export const REASONING_EFFORTS = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'default',
+] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
 export interface AiFunctionConfig {
   /** The switch the app reads in /api/status. Off keeps the manual path. */
   enabled: boolean;
   provider: string;
+  /** OpenRouter model slug, `author/model`. Any model it serves can be chosen. */
   model: string;
+  /**
+   * Who receives the data, as the person's permission names it. It changes
+   * when the model's author changes, so the person is asked again.
+   */
+  recipient: string;
+  /** `default` sends nothing and leaves the model's own setting. */
+  reasoningEffort: ReasoningEffort;
   dailyLimit: number;
   monthlyLimit: number;
-  /** Upper bound reserved against the budget before each provider call. */
+  /**
+   * Reserved against the budget before each call and booked when the real
+   * cost is unknown. It must cover the most expensive call of the model.
+   */
   reserveMicroUsd: number;
-  inputMicroUsdPerToken: number;
-  outputMicroUsdPerToken: number;
 }
 
 export interface AiConfig {
@@ -21,8 +40,8 @@ export interface AiConfig {
   providerTimeoutMs: number;
   budget: { dailyMicroUsd: number; monthlyMicroUsd: number };
   functions: Record<AiFunction, AiFunctionConfig>;
-  /** Secrets. Read by the provider adapters only; never logged or returned. */
-  providerKeys: { openai: string | null; anthropic: string | null };
+  /** Secret. Read by the provider adapter only; never logged or returned. */
+  openRouterApiKey: string | null;
 }
 
 export interface AppConfig {
@@ -51,47 +70,18 @@ const PROVIDER_TIMEOUT_MS = 20_000;
 
 /** Returns canned answers. It exists to exercise limits without spending. */
 export const SIMULATED_PROVIDER = 'simulated';
-export const OPENAI_PROVIDER = 'openai';
-export const ANTHROPIC_PROVIDER = 'anthropic';
-
-/** A photo goes to OpenAI and outfit attributes to Anthropic; never crossed. */
-const PROVIDERS_BY_PREFIX: Record<string, string[]> = {
-  AI_GARMENT: [SIMULATED_PROVIDER, OPENAI_PROVIDER],
-  AI_OUTFIT: [SIMULATED_PROVIDER, ANTHROPIC_PROVIDER],
-};
-const PROVIDER_KEY_VARIABLES: Record<string, string> = {
-  [OPENAI_PROVIDER]: 'OPENAI_API_KEY',
-  [ANTHROPIC_PROVIDER]: 'ANTHROPIC_API_KEY',
-};
+/** One key, any model: the model is chosen by configuration, not by code. */
+export const OPENROUTER_PROVIDER = 'openrouter';
+const AI_PROVIDERS = [SIMULATED_PROVIDER, OPENROUTER_PROVIDER];
 
 /**
- * USD per million tokens is the same number as micro-dollars per token.
- * Reserves come from the backend plan and are estimates until the first
- * measured calls replace them, as is the price of the OpenAI model.
+ * Both functions start on Claude Opus 5.5, at 4 and 20 USD per million input
+ * and output tokens. Its thinking cannot be turned off, so `low` is the floor.
  */
-const MODEL_CATALOG: Record<
-  string,
-  { provider: string; input: number; output: number; reserveMicroUsd: number }
-> = {
-  'gpt-6-luna': {
-    provider: OPENAI_PROVIDER,
-    input: 0.1,
-    output: 0.5,
-    reserveMicroUsd: 2_000,
-  },
-  'claude-sonnet-5-5': {
-    provider: ANTHROPIC_PROVIDER,
-    input: 2,
-    output: 10,
-    reserveMicroUsd: 17_000,
-  },
-  'claude-opus-5-5': {
-    provider: ANTHROPIC_PROVIDER,
-    input: 4,
-    output: 20,
-    reserveMicroUsd: 34_000,
-  },
-};
+const DEFAULT_MODEL = 'anthropic/claude-opus-5.5';
+
+/** `author/model`, with an optional variant such as `:free`. */
+const MODEL_SLUG = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._:-]*$/;
 
 /** Names the offending variables only; a value never reaches a log. */
 export class ConfigurationError extends Error {
@@ -169,22 +159,25 @@ export function parseEnvironment(env: Environment): AppConfig {
       'garment-analysis': readAiFunction(env, problems, isProduction, {
         prefix: 'AI_GARMENT',
         flag: 'FEATURE_GARMENT_ANALYSIS',
-        model: 'gpt-6-luna',
+        model: DEFAULT_MODEL,
+        reasoningEffort: 'low',
+        // ~3,000 input tokens with the reduced photo plus the output ceiling.
+        reserveMicroUsd: 40_000,
         dailyLimit: 30,
         monthlyLimit: 150,
       }),
       'outfit-choice': readAiFunction(env, problems, isProduction, {
         prefix: 'AI_OUTFIT',
         flag: 'FEATURE_OUTFIT_CHOICE',
-        model: 'claude-sonnet-5-5',
+        model: DEFAULT_MODEL,
+        reasoningEffort: 'low',
+        // The plan's ceiling for a choice: ~1,450 input tokens plus the output.
+        reserveMicroUsd: 34_000,
         dailyLimit: 10,
         monthlyLimit: 100,
       }),
     },
-    providerKeys: {
-      openai: read('OPENAI_API_KEY') ?? null,
-      anthropic: read('ANTHROPIC_API_KEY') ?? null,
-    },
+    openRouterApiKey: read('OPENROUTER_API_KEY') ?? null,
   };
 
   if (problems.length > 0) throw new ConfigurationError(problems);
@@ -270,6 +263,8 @@ function readAiFunction(
     prefix: string;
     flag: string;
     model: string;
+    reasoningEffort: ReasoningEffort;
+    reserveMicroUsd: number;
     dailyLimit: number;
     monthlyLimit: number;
   },
@@ -278,17 +273,19 @@ function readAiFunction(
   const enabled = readFlag(env, flag, problems);
   const provider = env[`${prefix}_PROVIDER`]?.trim() || SIMULATED_PROVIDER;
   const model = env[`${prefix}_MODEL`]?.trim() || defaults.model;
-  const pricing = MODEL_CATALOG[model];
+  const reasoningEffort = (env[`${prefix}_REASONING_EFFORT`]?.trim() ||
+    defaults.reasoningEffort) as ReasoningEffort;
 
-  const keyVariable = PROVIDER_KEY_VARIABLES[provider];
-
-  if (!PROVIDERS_BY_PREFIX[prefix].includes(provider))
-    problems.push(`${prefix}_PROVIDER is not a provider of this function`);
-  else if (keyVariable && !env[keyVariable]?.trim())
-    problems.push(`${keyVariable} is required by ${prefix}_PROVIDER`);
-  if (!pricing) problems.push(`${prefix}_MODEL has no known price`);
-  else if (provider !== SIMULATED_PROVIDER && pricing.provider !== provider)
-    problems.push(`${prefix}_MODEL is not a model of ${prefix}_PROVIDER`);
+  if (!AI_PROVIDERS.includes(provider))
+    problems.push(`${prefix}_PROVIDER is not a known provider`);
+  else if (provider === OPENROUTER_PROVIDER && !env.OPENROUTER_API_KEY?.trim())
+    problems.push(`OPENROUTER_API_KEY is required by ${prefix}_PROVIDER`);
+  if (!MODEL_SLUG.test(model))
+    problems.push(`${prefix}_MODEL must be an OpenRouter slug, author/model`);
+  if (!REASONING_EFFORTS.includes(reasoningEffort))
+    problems.push(
+      `${prefix}_REASONING_EFFORT must be one of ${REASONING_EFFORTS.join(', ')}`,
+    );
   if (isProduction && enabled && provider === SIMULATED_PROVIDER)
     problems.push(`${flag} cannot use the simulated provider in production`);
 
@@ -296,6 +293,11 @@ function readAiFunction(
     enabled,
     provider,
     model,
+    recipient:
+      provider === OPENROUTER_PROVIDER
+        ? `${OPENROUTER_PROVIDER}:${model.split('/')[0]}`
+        : provider,
+    reasoningEffort,
     dailyLimit: readCount(
       env,
       `${prefix}_DAILY_LIMIT`,
@@ -308,8 +310,11 @@ function readAiFunction(
       defaults.monthlyLimit,
       problems,
     ),
-    reserveMicroUsd: pricing?.reserveMicroUsd ?? 0,
-    inputMicroUsdPerToken: pricing?.input ?? 0,
-    outputMicroUsdPerToken: pricing?.output ?? 0,
+    reserveMicroUsd: readCount(
+      env,
+      `${prefix}_RESERVE_MICROUSD`,
+      defaults.reserveMicroUsd,
+      problems,
+    ),
   };
 }

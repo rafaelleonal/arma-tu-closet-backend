@@ -206,6 +206,7 @@ export class AiService {
       this.logger.aiCall({
         function: job.fn,
         provider: job.providerId,
+        model: this.ai().functions[job.fn].model,
         outcome,
         durationMs: Date.now() - startedAt,
         ...details,
@@ -219,7 +220,7 @@ export class AiService {
     }
 
     const usage = validUsage(result.usage);
-    const actualMicroUsd = this.costOf(job.fn, usage, reservation);
+    const actualMicroUsd = costOf(result, reservation);
     let interpretation: Interpretation<T>;
     try {
       interpretation = job.interpret(result.output);
@@ -294,19 +295,6 @@ export class AiService {
     }
   }
 
-  private costOf(
-    fn: AiFunction,
-    usage: TokenUsage | null,
-    reservation: Reservation,
-  ): number {
-    if (!usage) return reservation.reservedMicroUsd;
-    const prices = this.ai().functions[fn];
-    return Math.ceil(
-      usage.inputTokens * prices.inputMicroUsdPerToken +
-        usage.outputTokens * prices.outputMicroUsdPerToken,
-    );
-  }
-
   private assertEnabled(fn: AiFunction): void {
     if (!this.ai().functions[fn].enabled)
       throw new AppException(
@@ -334,6 +322,14 @@ export class AiService {
 
 function unavailable(): AppException {
   return new AppException(HttpStatus.BAD_GATEWAY, 'AI_UNAVAILABLE');
+}
+
+/** The reported cost when it is a usable amount; the reserve otherwise. */
+function costOf(result: ProviderResult, reservation: Reservation): number {
+  const cost = result.costMicroUsd;
+  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0
+    ? Math.ceil(cost)
+    : reservation.reservedMicroUsd;
 }
 
 function validUsage(usage: TokenUsage | null): TokenUsage | null {

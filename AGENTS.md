@@ -12,7 +12,7 @@ Ni a la base ni a los registros: bytes de imagen, resultados de analizar una fot
 
 ### 2. Registros con lista cerrada
 
-`SafeLogger` es el único que escribe; `console` está prohibido por lint. Sus campos son ruta, estado, código de error, duración, versión de la app y, para una llamada de IA, proveedor, resultado y tokens. Para registrar algo nuevo se añade un campo con tipo, nunca un objeto libre. Un error se registra por su clase y sus líneas de código, sin mensaje: el error de un SDK de proveedor puede guardar la petición, foto incluida. Por eso un adaptador lo convierte en `ProviderError`, que solo conserva el código HTTP. La prueba e2e de la cadena canaria debe seguir pasando.
+`SafeLogger` es el único que escribe; `console` está prohibido por lint. Sus campos son ruta, estado, código de error, duración, versión de la app y, para una llamada de IA, proveedor, modelo, resultado y tokens. Para registrar algo nuevo se añade un campo con tipo, nunca un objeto libre. Un error se registra por su clase y sus líneas de código, sin mensaje: el error de un SDK de proveedor puede guardar la petición, foto incluida. Por eso un adaptador lo convierte en `ProviderError`, que solo conserva el código HTTP. La prueba e2e de la cadena canaria debe seguir pasando.
 
 ### 3. El propietario sale del token
 
@@ -46,7 +46,7 @@ Cuotas y gasto se reservan antes de llamar a un proveedor y se ajustan después.
 
 ### 8. La IA solo propone
 
-Un proveedor responde dentro de un contrato cerrado y se valida de nuevo al recibirlo, sea real o simulado. Nada fuera del contrato pasa: ni material, talla, género u otros atributos inferidos, ni texto libre. Esta API nunca guarda una prenda ni confirma atributos. Un adaptador nuevo implementa la interfaz de `ai-provider.ts`, usa el SDK oficial del proveedor, no reintenta, apaga el registro del SDK, respeta la señal de cancelación y no escribe la petición en registros, disco ni caché. Sus pruebas usan `fakeTransport`: nunca una clave ni una llamada real. Distingue siempre pruebas con proveedor simulado de inferencia real.
+Un proveedor responde dentro de un contrato cerrado y se valida de nuevo al recibirlo, sea real o simulado. Nada fuera del contrato pasa: ni material, talla, género u otros atributos inferidos, ni texto libre. Esta API nunca guarda una prenda ni confirma atributos. Los modelos se eligen por configuración a través de OpenRouter; no añadas un adaptador por proveedor sin una razón medida. Un adaptador implementa la interfaz de `ai-provider.ts`, no reintenta, respeta la señal de cancelación y no escribe la petición en registros, disco ni caché. Sus pruebas usan `fakeTransport`: nunca una clave ni una llamada real. Distingue siempre pruebas con proveedor simulado de inferencia real.
 
 ### 9. Respuestas
 

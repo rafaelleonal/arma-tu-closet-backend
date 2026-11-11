@@ -9,8 +9,13 @@ export interface TokenUsage {
 export interface ProviderResult {
   /** Untrusted: validated again at the boundary, whoever the provider is. */
   output: unknown;
-  /** Null when the provider did not report it; the estimate is booked then. */
+  /** For the log. Null when the provider did not report it. */
   usage: TokenUsage | null;
+  /**
+   * What the call cost, as the provider reported it. Null when unknown: the
+   * reserved estimate is booked then.
+   */
+  costMicroUsd: number | null;
 }
 
 /**

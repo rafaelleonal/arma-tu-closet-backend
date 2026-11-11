@@ -24,6 +24,8 @@ export class SimulatedGarmentProvider implements GarmentAnalysisProvider {
         },
       },
       usage: { inputTokens: 1_100, outputTokens: 40 },
+      // The plan's estimate for a reduced photo.
+      costMicroUsd: 320,
     });
   }
 }
@@ -35,6 +37,8 @@ export class SimulatedOutfitProvider implements OutfitChoiceProvider {
     return Promise.resolve({
       output: { index: 0 },
       usage: { inputTokens: 1_450, outputTokens: 200 },
+      // The plan's estimate for a typical choice.
+      costMicroUsd: 4_900,
     });
   }
 }

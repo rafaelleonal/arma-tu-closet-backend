@@ -67,7 +67,8 @@ export class ConsentsService {
     return states.find((state) => state.function === fn)!;
   }
 
+  /** E.g. `openrouter:anthropic`: the router and the author of the model. */
   private providerOf(fn: AiFunction): string {
-    return this.config.get('ai', { infer: true }).functions[fn].provider;
+    return this.config.get('ai', { infer: true }).functions[fn].recipient;
   }
 }

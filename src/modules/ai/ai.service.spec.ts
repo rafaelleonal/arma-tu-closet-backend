@@ -48,17 +48,16 @@ const outfits = {
 const suggestion = { name: 'Camisa', category: 'top', colors: ['azul'] };
 
 function aiConfig(enabled = true): AiConfig {
-  const fn = (reserveMicroUsd: number, input: number, output: number) => ({
+  const fn = (model: string, reserveMicroUsd: number) => ({
     enabled,
+    model,
     reserveMicroUsd,
-    inputMicroUsdPerToken: input,
-    outputMicroUsdPerToken: output,
   });
   return {
     providerTimeoutMs: 50,
     functions: {
-      'garment-analysis': fn(2_000, 0.1, 0.5),
-      'outfit-choice': fn(17_000, 2, 10),
+      'garment-analysis': fn('openai/gpt-6-luna', 2_000),
+      'outfit-choice': fn('anthropic/claude-sonnet-5.5', 17_000),
     },
   } as unknown as AiConfig;
 }
@@ -96,10 +95,12 @@ describe('AiService', () => {
     garmentProvider.analyze.mockResolvedValue({
       output: { status: 'ok', suggestion },
       usage: { inputTokens: 1_000, outputTokens: 40 },
+      costMicroUsd: 120,
     });
     outfitProvider.choose.mockResolvedValue({
       output: { index: 1 },
       usage: { inputTokens: 1_450, outputTokens: 200 },
+      costMicroUsd: 4_900,
     });
   });
 
@@ -165,7 +166,11 @@ describe('AiService', () => {
       });
       outfitProvider.choose.mockImplementation(() => {
         order.push('provider');
-        return Promise.resolve({ output: { index: 0 }, usage: null });
+        return Promise.resolve({
+          output: { index: 0 },
+          usage: null,
+          costMicroUsd: null,
+        });
       });
 
       await choose();
@@ -179,19 +184,20 @@ describe('AiService', () => {
       await expect(analyze()).resolves.toEqual({ suggestion });
     });
 
-    it('books the real cost from the reported tokens', async () => {
+    it('books the cost the provider reported', async () => {
       await choose();
 
       expect(usage.settle).toHaveBeenCalledWith(reservation, {
         counted: true,
-        actualMicroUsd: 1_450 * 2 + 200 * 10,
+        actualMicroUsd: 4_900,
       });
     });
 
-    it('books the estimate when the provider does not report usage', async () => {
+    it('books the estimate when the provider does not report the cost', async () => {
       outfitProvider.choose.mockResolvedValue({
         output: { index: 0 },
         usage: null,
+        costMicroUsd: null,
       });
 
       await choose();
@@ -226,6 +232,7 @@ describe('AiService', () => {
         garmentProvider.analyze.mockResolvedValue({
           output: { status, suggestion: null },
           usage: { inputTokens: 1_000, outputTokens: 10 },
+          costMicroUsd: 105,
         });
 
         await expect(analyze()).rejects.toMatchObject({ code, status: 422 });
@@ -243,6 +250,7 @@ describe('AiService', () => {
       expect(logger.aiCall).toHaveBeenCalledWith({
         function: 'garment-analysis',
         provider: 'openai',
+        model: 'openai/gpt-6-luna',
         outcome: 'ok',
         durationMs: expect.any(Number) as number,
         inputTokens: 1_000,
@@ -271,6 +279,7 @@ describe('AiService', () => {
       outfitProvider.choose.mockResolvedValue({
         output,
         usage: { inputTokens: 100, outputTokens: 10 },
+        costMicroUsd: 300,
       });
 
       await expect(choose()).rejects.toMatchObject({
@@ -283,6 +292,7 @@ describe('AiService', () => {
       garmentProvider.analyze.mockResolvedValue({
         output: { status: 'ok', suggestion: { ...suggestion, size: 'M' } },
         usage: { inputTokens: 100, outputTokens: 10 },
+        costMicroUsd: 15,
       });
 
       await expect(analyze()).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
@@ -292,6 +302,7 @@ describe('AiService', () => {
       outfitProvider.choose.mockResolvedValue({
         output: { index: 9 },
         usage: { inputTokens: 100, outputTokens: 10 },
+        costMicroUsd: 300,
       });
 
       await expect(choose()).rejects.toBeInstanceOf(AppException);
@@ -373,17 +384,36 @@ describe('AiService', () => {
       });
     });
 
-    it('ignores usage figures that are not counts', async () => {
+    it.each([Number.NaN, -3, Number.POSITIVE_INFINITY])(
+      'books the estimate when the reported cost is %p',
+      async (costMicroUsd) => {
+        outfitProvider.choose.mockResolvedValue({
+          output: { index: 0 },
+          usage: { inputTokens: 1_450, outputTokens: 200 },
+          costMicroUsd,
+        });
+
+        await choose();
+
+        expect(usage.settle).toHaveBeenCalledWith(reservation, {
+          counted: true,
+          actualMicroUsd: 17_000,
+        });
+      },
+    );
+
+    it('rounds a fractional cost up', async () => {
       outfitProvider.choose.mockResolvedValue({
         output: { index: 0 },
-        usage: { inputTokens: Number.NaN, outputTokens: -3 },
+        usage: null,
+        costMicroUsd: 4_899.2,
       });
 
       await choose();
 
       expect(usage.settle).toHaveBeenCalledWith(reservation, {
         counted: true,
-        actualMicroUsd: 17_000,
+        actualMicroUsd: 4_900,
       });
     });
   });

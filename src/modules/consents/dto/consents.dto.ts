@@ -4,11 +4,12 @@ import { AI_FUNCTIONS } from '../../../shared/ai/ai-function';
 
 export class GrantConsentDto {
   @ApiProperty({
-    description: 'The provider named in the permission the person accepted.',
-    example: 'openai',
+    description:
+      'Who receives the data, as named in the permission the person accepted: the router and the author of the model.',
+    example: 'openrouter:anthropic',
   })
   @IsString()
-  @Matches(/^[a-z0-9-]{1,40}$/)
+  @Matches(/^[a-z0-9:-]{1,80}$/)
   provider: string;
 }
 

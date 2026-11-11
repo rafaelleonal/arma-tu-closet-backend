@@ -70,114 +70,113 @@ describe('parseEnvironment', () => {
     });
   });
 
-  it('prices and reserves each function by its model', () => {
-    const { functions } = parseEnvironment({
-      ...development,
-      AI_OUTFIT_MODEL: 'claude-opus-5-5',
-    }).ai;
+  it('starts both functions on Claude Opus 5.5, with reserves that cover it', () => {
+    const { functions } = parseEnvironment(development).ai;
 
     expect(functions['garment-analysis']).toMatchObject({
-      model: 'gpt-6-luna',
-      inputMicroUsdPerToken: 0.1,
-      outputMicroUsdPerToken: 0.5,
+      provider: 'simulated',
+      model: 'anthropic/claude-opus-5.5',
+      reasoningEffort: 'low',
+      reserveMicroUsd: 40_000,
     });
     expect(functions['outfit-choice']).toMatchObject({
-      inputMicroUsdPerToken: 4,
-      outputMicroUsdPerToken: 20,
+      provider: 'simulated',
+      model: 'anthropic/claude-opus-5.5',
+      reasoningEffort: 'low',
       reserveMicroUsd: 34_000,
     });
   });
 
-  it('refuses a model whose cost is unknown', () => {
-    const env = { ...development, AI_GARMENT_MODEL: 'mystery-model' };
-
-    expect(problemsOf(env)).toContain('AI_GARMENT_MODEL has no known price');
-  });
-
-  it.each([
-    [
-      'an unknown provider',
-      { AI_OUTFIT_PROVIDER: 'somewhere-else' },
-      'AI_OUTFIT',
-    ],
-    [
-      'photos sent to the provider that only chooses outfits',
-      { AI_GARMENT_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'key' },
-      'AI_GARMENT',
-    ],
-    [
-      'outfits sent to the provider that only reads photos',
-      { AI_OUTFIT_PROVIDER: 'openai', OPENAI_API_KEY: 'key' },
-      'AI_OUTFIT',
-    ],
-  ])('refuses %s', (_case, change, prefix) => {
-    expect(problemsOf({ ...development, ...change })).toContain(
-      `${prefix}_PROVIDER is not a provider of this function`,
-    );
-  });
-
-  it('accepts the real providers with their keys and models', () => {
+  it('lets any OpenRouter model be chosen, with its own reserve and reasoning', () => {
     const { ai } = parseEnvironment({
       ...production,
-      FEATURE_GARMENT_ANALYSIS: 'true',
       FEATURE_OUTFIT_CHOICE: 'true',
-      AI_GARMENT_PROVIDER: 'openai',
-      OPENAI_API_KEY: 'openai-key',
-      AI_OUTFIT_PROVIDER: 'anthropic',
-      ANTHROPIC_API_KEY: 'anthropic-key',
+      AI_OUTFIT_PROVIDER: 'openrouter',
+      AI_OUTFIT_MODEL: 'google/gemini-3.5-flash',
+      AI_OUTFIT_RESERVE_MICROUSD: '5000',
+      AI_OUTFIT_REASONING_EFFORT: 'default',
+      OPENROUTER_API_KEY: 'sk-or-key',
     });
 
-    expect(ai.functions['garment-analysis']).toMatchObject({
-      enabled: true,
-      provider: 'openai',
-      model: 'gpt-6-luna',
-    });
     expect(ai.functions['outfit-choice']).toMatchObject({
       enabled: true,
-      provider: 'anthropic',
-      model: 'claude-sonnet-5-5',
+      provider: 'openrouter',
+      model: 'google/gemini-3.5-flash',
+      reserveMicroUsd: 5_000,
+      reasoningEffort: 'default',
     });
-    expect(ai.providerKeys).toEqual({
-      openai: 'openai-key',
-      anthropic: 'anthropic-key',
-    });
+    expect(ai.openRouterApiKey).toBe('sk-or-key');
   });
 
   it.each([
-    [
-      { AI_GARMENT_PROVIDER: 'openai' },
-      'OPENAI_API_KEY is required by AI_GARMENT_PROVIDER',
-    ],
-    [
-      { AI_OUTFIT_PROVIDER: 'anthropic' },
-      'ANTHROPIC_API_KEY is required by AI_OUTFIT_PROVIDER',
-    ],
-  ])('refuses a real provider without its key', (change, problem) => {
-    expect(problemsOf({ ...development, ...change })).toContain(problem);
-  });
+    ['openrouter', 'anthropic/claude-sonnet-5.5', 'openrouter:anthropic'],
+    ['openrouter', 'openai/gpt-6-luna:free', 'openrouter:openai'],
+    ['simulated', 'anthropic/claude-sonnet-5.5', 'simulated'],
+  ])(
+    'names the recipient of %s with %s as %s',
+    (provider, model, recipient) => {
+      const { functions } = parseEnvironment({
+        ...development,
+        AI_OUTFIT_PROVIDER: provider,
+        AI_OUTFIT_MODEL: model,
+        OPENROUTER_API_KEY: 'key',
+      }).ai;
 
-  it('refuses a model that belongs to another provider', () => {
-    const env = {
-      ...development,
-      AI_OUTFIT_PROVIDER: 'anthropic',
-      ANTHROPIC_API_KEY: 'key',
-      AI_OUTFIT_MODEL: 'gpt-6-luna',
-    };
+      expect(functions['outfit-choice'].recipient).toBe(recipient);
+    },
+  );
+
+  it.each(['openai', 'anthropic', 'somewhere-else'])(
+    'refuses %s as a provider',
+    (provider) => {
+      expect(
+        problemsOf({ ...development, AI_GARMENT_PROVIDER: provider }),
+      ).toContain('AI_GARMENT_PROVIDER is not a known provider');
+    },
+  );
+
+  it('refuses OpenRouter without its key', () => {
+    const env = { ...development, AI_GARMENT_PROVIDER: 'openrouter' };
 
     expect(problemsOf(env)).toContain(
-      'AI_OUTFIT_MODEL is not a model of AI_OUTFIT_PROVIDER',
+      'OPENROUTER_API_KEY is required by AI_GARMENT_PROVIDER',
     );
   });
 
-  it('never includes a provider key in the error', () => {
+  it.each(['gpt-6-luna', 'Anthropic/Claude', 'anthropic/claude/5', '/claude'])(
+    'refuses %s as a model slug',
+    (model) => {
+      expect(problemsOf({ ...development, AI_OUTFIT_MODEL: model })).toContain(
+        'AI_OUTFIT_MODEL must be an OpenRouter slug, author/model',
+      );
+    },
+  );
+
+  it('refuses an unknown reasoning effort', () => {
+    const env = { ...development, AI_GARMENT_REASONING_EFFORT: 'extreme' };
+
+    expect(problemsOf(env)).toContain(
+      'AI_GARMENT_REASONING_EFFORT must be one of none, minimal, low, medium, high, default',
+    );
+  });
+
+  it('refuses a reserve that is not a positive amount', () => {
+    const env = { ...development, AI_OUTFIT_RESERVE_MICROUSD: '0' };
+
+    expect(problemsOf(env)).toContain(
+      'AI_OUTFIT_RESERVE_MICROUSD must be a positive integer',
+    );
+  });
+
+  it('never includes the OpenRouter key in the error', () => {
     const env = {
       ...development,
-      AI_OUTFIT_PROVIDER: 'anthropic',
-      ANTHROPIC_API_KEY: 'sk-canary-4f1d',
-      AI_OUTFIT_MODEL: 'mystery-model',
+      AI_OUTFIT_PROVIDER: 'openrouter',
+      OPENROUTER_API_KEY: 'sk-or-canary-4f1d',
+      AI_OUTFIT_MODEL: 'not-a-slug',
     };
 
-    expect(problemsOf(env).join(' ')).not.toContain('sk-canary-4f1d');
+    expect(problemsOf(env).join(' ')).not.toContain('sk-or-canary-4f1d');
   });
 
   it('refuses to serve made-up answers to real people', () => {

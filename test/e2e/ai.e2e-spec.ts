@@ -18,14 +18,17 @@ Object.assign(process.env, {
   AI_RATE_PER_MINUTE: '8',
   AI_GARMENT_DAILY_LIMIT: '5',
   AI_OUTFIT_DAILY_LIMIT: '1000',
+  // Fixed here so the spend-cap test does not depend on the default model.
+  AI_GARMENT_RESERVE_MICROUSD: '2000',
+  AI_OUTFIT_RESERVE_MICROUSD: '17000',
 });
 
 const NOW = new Date('2026-11-11T12:00:10Z');
 const TODAY = 'day:2026-11-11';
 const DAILY_BUDGET = 2_000_000;
-/** 1,100 input and 40 output tokens at 0.10 and 0.50 USD per million. */
+/** What the fake providers report as the cost of each call. */
 const GARMENT_COST = 130;
-const OUTFIT_COST = 1_450 * 2 + 200 * 10;
+const OUTFIT_COST = 4_900;
 
 const suggestion = {
   name: 'Camisa de lino',
@@ -147,10 +150,12 @@ describe('AI endpoints', () => {
     garment.analyze.mockReset().mockResolvedValue({
       output: { status: 'ok', suggestion },
       usage: { inputTokens: 1_100, outputTokens: 40 },
+      costMicroUsd: 130,
     });
     outfit.choose.mockReset().mockResolvedValue({
       output: { index: 1 },
       usage: { inputTokens: 1_450, outputTokens: 200 },
+      costMicroUsd: 4_900,
     });
     await resetDatabase(t.owner);
   });
@@ -227,7 +232,7 @@ describe('AI endpoints', () => {
       [
         'a provider that is not the one in use',
         '/api/consents/garment-analysis',
-        { provider: 'openai' },
+        { provider: 'openrouter:google' },
         409,
         'CONSENT_PROVIDER_MISMATCH',
       ],
@@ -337,6 +342,7 @@ describe('AI endpoints', () => {
       garment.analyze.mockResolvedValue({
         output: { status: 'multiple_garments', suggestion: null },
         usage: { inputTokens: 1_100, outputTokens: 10 },
+        costMicroUsd: 115,
       });
 
       const response = await analyze(token).expect(422);
@@ -375,6 +381,7 @@ describe('AI endpoints', () => {
           suggestion: { ...suggestion, gender: 'mujer' },
         },
         usage: { inputTokens: 1_100, outputTokens: 40 },
+        costMicroUsd: 130,
       });
 
       const response = await analyze(token).expect(502);
@@ -405,7 +412,11 @@ describe('AI endpoints', () => {
       const { userId, token } = await person();
       const sameKey = key();
       await choose(token, sameKey).expect(200);
-      outfit.choose.mockResolvedValue({ output: { index: 0 }, usage: null });
+      outfit.choose.mockResolvedValue({
+        output: { index: 0 },
+        usage: null,
+        costMicroUsd: null,
+      });
 
       const retry = await choose(token, sameKey).expect(200);
 
@@ -460,6 +471,7 @@ describe('AI endpoints', () => {
       outfit.choose.mockResolvedValueOnce({
         output: { index: 4 },
         usage: { inputTokens: 1_450, outputTokens: 200 },
+        costMicroUsd: 4_900,
       });
 
       const failed = await choose(token, sameKey).expect(502);
@@ -609,6 +621,7 @@ describe('AI endpoints', () => {
       garment.analyze.mockResolvedValueOnce({
         output: { status: 'ok', suggestion: { ...suggestion, name: canary } },
         usage: { inputTokens: 1_100, outputTokens: 40 },
+        costMicroUsd: 130,
       });
       await analyze(token, key(), canaryPhoto).expect(200);
       // The shape of the AI SDK's APICallError: the request rides on the error.

@@ -20,6 +20,8 @@ export interface TaskLogEntry {
 export interface AiCallLogEntry {
   function: string;
   provider: string;
+  /** The configured model slug. Not personal data. */
+  model?: string;
   outcome: 'ok' | 'declined' | 'invalid_output' | 'timeout' | 'failed';
   durationMs: number;
   /** HTTP status the provider answered with, when it refused the call. */

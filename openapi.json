@@ -628,8 +628,8 @@
         "properties": {
           "provider": {
             "type": "string",
-            "description": "The provider named in the permission the person accepted.",
-            "example": "openai"
+            "description": "Who receives the data, as named in the permission the person accepted: the router and the author of the model.",
+            "example": "openrouter:anthropic"
           }
         },
         "required": [

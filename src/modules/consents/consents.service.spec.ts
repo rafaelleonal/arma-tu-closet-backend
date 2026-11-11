@@ -16,8 +16,8 @@ describe('ConsentsService', () => {
     jest.resetAllMocks();
     config.get.mockReturnValue({
       functions: {
-        'garment-analysis': { provider: 'openai' },
-        'outfit-choice': { provider: 'anthropic' },
+        'garment-analysis': { recipient: 'openrouter:openai' },
+        'outfit-choice': { recipient: 'openrouter:anthropic' },
       },
     });
     consents.findActive.mockResolvedValue([]);
@@ -25,19 +25,23 @@ describe('ConsentsService', () => {
 
   it('lists every function with the provider that would receive the data', async () => {
     consents.findActive.mockResolvedValue([
-      { function: 'garment-analysis', provider: 'openai', grantedAt },
+      {
+        function: 'garment-analysis',
+        provider: 'openrouter:openai',
+        grantedAt,
+      },
     ]);
 
     await expect(service.list(userId)).resolves.toEqual([
       {
         function: 'garment-analysis',
-        provider: 'openai',
+        provider: 'openrouter:openai',
         granted: true,
         grantedAt,
       },
       {
         function: 'outfit-choice',
-        provider: 'anthropic',
+        provider: 'openrouter:anthropic',
         granted: false,
         grantedAt: null,
       },
@@ -46,7 +50,7 @@ describe('ConsentsService', () => {
 
   it('does not carry a permission over to a different provider', async () => {
     consents.findActive.mockResolvedValue([
-      { function: 'outfit-choice', provider: 'openrouter', grantedAt },
+      { function: 'outfit-choice', provider: 'openrouter:google', grantedAt },
     ]);
 
     await expect(
@@ -56,7 +60,11 @@ describe('ConsentsService', () => {
 
   it('does not carry a permission over to another function', async () => {
     consents.findActive.mockResolvedValue([
-      { function: 'garment-analysis', provider: 'openai', grantedAt },
+      {
+        function: 'garment-analysis',
+        provider: 'openrouter:openai',
+        grantedAt,
+      },
     ]);
 
     await expect(
@@ -68,18 +76,18 @@ describe('ConsentsService', () => {
   });
 
   it('records the permission for the provider the person was shown', async () => {
-    await service.grant(userId, 'garment-analysis', 'openai');
+    await service.grant(userId, 'garment-analysis', 'openrouter:openai');
 
     expect(consents.grant).toHaveBeenCalledWith(
       userId,
       'garment-analysis',
-      'openai',
+      'openrouter:openai',
     );
   });
 
   it('refuses a permission that names a provider no longer in use', async () => {
     await expect(
-      service.grant(userId, 'garment-analysis', 'openrouter'),
+      service.grant(userId, 'garment-analysis', 'openrouter:google'),
     ).rejects.toMatchObject({ code: 'CONSENT_PROVIDER_MISMATCH' });
     expect(consents.grant).not.toHaveBeenCalled();
   });
