@@ -1,0 +1,715 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/me": {
+      "get": {
+        "operationId": "UsersController_getMe",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account"
+        ]
+      },
+      "delete": {
+        "operationId": "UsersController_deleteMe",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/api/status": {
+      "get": {
+        "operationId": "StatusController_getStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Status"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "StatusController_getHealth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Status"
+        ]
+      }
+    },
+    "/api/consents": {
+      "get": {
+        "operationId": "ConsentsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Consents"
+        ]
+      }
+    },
+    "/api/consents/{function}": {
+      "put": {
+        "operationId": "ConsentsController_grant",
+        "parameters": [
+          {
+            "name": "function",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "garment-analysis",
+                "outfit-choice"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantConsentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Consents"
+        ]
+      },
+      "delete": {
+        "operationId": "ConsentsController_revoke",
+        "parameters": [
+          {
+            "name": "function",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "garment-analysis",
+                "outfit-choice"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Consents"
+        ]
+      }
+    },
+    "/api/garment-analysis": {
+      "post": {
+        "operationId": "AiController_analyzeGarment",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "One per action of the person, 16 to 128 URL-safe characters. A retry with the same key is never charged twice.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "imageDataUrl": {
+                    "type": "string",
+                    "maxLength": 2097408
+                  }
+                },
+                "required": [
+                  "imageDataUrl"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GarmentAnalysisResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "AI"
+        ]
+      }
+    },
+    "/api/outfit-choice": {
+      "post": {
+        "operationId": "AiController_chooseOutfit",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "One per action of the person, 16 to 128 URL-safe characters. A retry with the same key is never charged twice.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "occasion": {
+                    "type": "string",
+                    "enum": [
+                      "casual",
+                      "work",
+                      "formal",
+                      "sport",
+                      "outing"
+                    ]
+                  },
+                  "temperatureC": {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "raining": {
+                    "type": "boolean"
+                  },
+                  "preferredColors": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "negro",
+                        "blanco",
+                        "gris",
+                        "beige",
+                        "azul",
+                        "verde",
+                        "cafe",
+                        "rojo",
+                        "rosa",
+                        "amarillo",
+                        "morado",
+                        "naranja"
+                      ]
+                    }
+                  },
+                  "preferredStyles": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "minimal",
+                        "classic",
+                        "street",
+                        "relaxed",
+                        "creative",
+                        "sport",
+                        "girly",
+                        "feminine"
+                      ]
+                    }
+                  },
+                  "candidates": {
+                    "minItems": 2,
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "minItems": 2,
+                      "maxItems": 6,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "top",
+                              "bottom",
+                              "one-piece",
+                              "shoes",
+                              "layer",
+                              "accessory"
+                            ]
+                          },
+                          "colors": {
+                            "maxItems": 12,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "negro",
+                                "blanco",
+                                "gris",
+                                "beige",
+                                "azul",
+                                "verde",
+                                "cafe",
+                                "rojo",
+                                "rosa",
+                                "amarillo",
+                                "morado",
+                                "naranja"
+                              ]
+                            }
+                          },
+                          "styles": {
+                            "maxItems": 8,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "minimal",
+                                "classic",
+                                "street",
+                                "relaxed",
+                                "creative",
+                                "sport",
+                                "girly",
+                                "feminine"
+                              ]
+                            }
+                          },
+                          "warmth": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 3
+                          },
+                          "rainReady": {
+                            "type": "boolean"
+                          },
+                          "fitsOccasion": {
+                            "type": "boolean"
+                          },
+                          "wornRecently": {
+                            "type": "boolean"
+                          },
+                          "wearMore": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "category",
+                          "colors",
+                          "styles",
+                          "warmth",
+                          "rainReady",
+                          "fitsOccasion",
+                          "wornRecently",
+                          "wearMore"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "occasion",
+                  "temperatureC",
+                  "raining",
+                  "preferredColors",
+                  "preferredStyles",
+                  "candidates"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutfitChoiceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "AI"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Arma tu outfit API",
+    "description": "Optional accounts and cloud functions. The closet stays on the phone.",
+    "version": "0.2.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "MeResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt"
+        ]
+      },
+      "AccountDeletionResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "deleted",
+              "pending"
+            ],
+            "description": "pending: the account is already blocked and the removal is retried."
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "FeatureStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "FeaturesDto": {
+        "type": "object",
+        "properties": {
+          "garmentAnalysis": {
+            "$ref": "#/components/schemas/FeatureStatusDto"
+          },
+          "outfitChoice": {
+            "$ref": "#/components/schemas/FeatureStatusDto"
+          }
+        },
+        "required": [
+          "garmentAnalysis",
+          "outfitChoice"
+        ]
+      },
+      "StatusResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "features": {
+            "$ref": "#/components/schemas/FeaturesDto"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "features"
+        ]
+      },
+      "HealthResponseDto": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          }
+        },
+        "required": [
+          "database"
+        ]
+      },
+      "ConsentDto": {
+        "type": "object",
+        "properties": {
+          "function": {
+            "type": "string",
+            "enum": [
+              "garment-analysis",
+              "outfit-choice"
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "description": "Who receives the data for this function."
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "grantedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "function",
+          "provider",
+          "granted",
+          "grantedAt"
+        ]
+      },
+      "ConsentListDto": {
+        "type": "object",
+        "properties": {
+          "consents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsentDto"
+            }
+          }
+        },
+        "required": [
+          "consents"
+        ]
+      },
+      "GrantConsentDto": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "The provider named in the permission the person accepted.",
+            "example": "openai"
+          }
+        },
+        "required": [
+          "provider"
+        ]
+      },
+      "GarmentSuggestionDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "top",
+              "bottom",
+              "one-piece",
+              "shoes",
+              "layer",
+              "accessory"
+            ]
+          },
+          "colors": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "negro",
+                "blanco",
+                "gris",
+                "beige",
+                "azul",
+                "verde",
+                "cafe",
+                "rojo",
+                "rosa",
+                "amarillo",
+                "morado",
+                "naranja"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "colors"
+        ]
+      },
+      "GarmentAnalysisResponseDto": {
+        "type": "object",
+        "properties": {
+          "suggestion": {
+            "description": "A proposal. The app applies it only after confirmation.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GarmentSuggestionDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "suggestion"
+        ]
+      },
+      "OutfitChoiceResponseDto": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 4
+          }
+        },
+        "required": [
+          "index"
+        ]
+      }
+    }
+  }
+}

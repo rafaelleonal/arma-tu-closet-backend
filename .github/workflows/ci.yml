@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm prisma generate
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Migration rules
+        run: pnpm migrations:check
+
+      - name: Unit tests with coverage gate
+        run: pnpm test:cov
+
+      - name: Start Postgres
+        run: pnpm db:up
+
+      - name: Repository tests against real Postgres
+        run: pnpm test:integration
+
+      - name: End-to-end tests
+        run: pnpm test:e2e
+
+      - name: Build
+        run: pnpm build
+
+      - name: OpenAPI contract is up to date
+        run: pnpm openapi:check
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the runtime image
+        run: docker build --target runner -t arma-tu-outfit-api:ci .
+
+      - name: Build the migration image
+        run: docker build --target migrator -t arma-tu-outfit-api-migrator:ci .

@@ -1,0 +1,5 @@
+# pnpm >= 10 lee aquí los scripts de instalación permitidos.
+onlyBuiltDependencies:
+  - '@nestjs/core'
+  - '@prisma/engines'
+  - prisma

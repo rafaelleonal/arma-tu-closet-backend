@@ -1,0 +1,65 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Personal data. `id` is the Auth UUID and the key of everything a person owns.
+model users {
+  id                    String    @id @db.Uuid
+  created_at            DateTime  @default(now()) @db.Timestamptz(6)
+  deletion_requested_at DateTime? @db.Timestamptz(6)
+  identity_deleted_at   DateTime? @db.Timestamptz(6)
+
+  @@index([deletion_requested_at], map: "idx_users_pending_deletion")
+}
+
+/// Personal data. Explicit, revocable permission per function and provider.
+model ai_consents {
+  user_id    String    @db.Uuid
+  function   String
+  provider   String
+  granted_at DateTime  @default(now()) @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+
+  @@id([user_id, function, provider])
+}
+
+/// Operational data. Calls per person, function and time window.
+model ai_usage {
+  user_id    String   @db.Uuid
+  function   String
+  period     String
+  used       Int      @default(0)
+  reserved   Int      @default(0)
+  expires_at DateTime @db.Timestamptz(6)
+
+  @@id([user_id, function, period])
+  @@index([expires_at], map: "idx_ai_usage_expires")
+}
+
+/// Operational data. Provider spend per day and month, in micro-dollars.
+model ai_spend {
+  period            String   @id
+  reserved_microusd BigInt   @default(0)
+  actual_microusd   BigInt   @default(0)
+  expires_at        DateTime @db.Timestamptz(6)
+
+  @@index([expires_at], map: "idx_ai_spend_expires")
+}
+
+/// Operational data. `response` stays null for anything derived from a photo.
+model idempotency_keys {
+  user_id      String   @db.Uuid
+  key          String
+  function     String
+  request_hash String
+  state        String
+  response     Json?
+  expires_at   DateTime @db.Timestamptz(6)
+
+  @@id([user_id, key])
+  @@index([expires_at], map: "idx_idempotency_keys_expires")
+}
