@@ -24,6 +24,7 @@ function policy(overrides: {
   ratePerMinute?: number;
   dailyLimit?: number;
   dailyMicroUsd?: number;
+  tryOnDailyMicroUsd?: number;
 }): AiConfig {
   const limits = {
     dailyLimit: overrides.dailyLimit ?? 1_000,
@@ -36,6 +37,13 @@ function policy(overrides: {
       monthlyMicroUsd: 1_000_000_000,
     },
     functions: { 'garment-analysis': limits, 'outfit-choice': limits },
+    tryOn: {
+      ...limits,
+      budget: {
+        dailyMicroUsd: overrides.tryOnDailyMicroUsd ?? 1_000_000_000,
+        monthlyMicroUsd: 1_000_000_000,
+      },
+    },
   } as unknown as AiConfig;
 }
 
@@ -211,6 +219,89 @@ describe('AI limits and permissions, with the runtime role on a real database', 
           2_000,
         ),
       ).toBeNull();
+    });
+  });
+
+  describe('the fitting room’s own cap', () => {
+    const PICTURE_RESERVE = 300_000;
+    const reserveTryOn = (userId: string, ai: AiConfig) =>
+      usage.reserve(
+        userId,
+        usageWindows('try-on', ai, now),
+        spendPeriods(ai, now, 'try-on'),
+        PICTURE_RESERVE,
+      );
+
+    it('lets through exactly what fits when 20 pictures are asked for together', async () => {
+      const userId = await newUser();
+      // Room for three pictures of its own, and plenty in the overall budget.
+      const ai = policy({ tryOnDailyMicroUsd: 3 * PICTURE_RESERVE + 1 });
+
+      const refusals = await Promise.all(
+        Array.from({ length: 20 }, () => reserveTryOn(userId, ai)),
+      );
+
+      expect(refusals.filter((refusal) => refusal === null)).toHaveLength(3);
+      expect(
+        refusals.every(
+          (refusal) =>
+            refusal === null ||
+            (refusal.kind === 'spend' &&
+              refusal.period.period === 'try-on:day:2026-11-11'),
+        ),
+      ).toBe(true);
+      // A refusal rolls back what it had already taken from the overall budget.
+      expect(await spendRow('day:2026-11-11')).toEqual({
+        reserved: 3 * PICTURE_RESERVE,
+        actual: 0,
+      });
+      expect(await spendRow('try-on:day:2026-11-11')).toEqual({
+        reserved: 3 * PICTURE_RESERVE,
+        actual: 0,
+      });
+      expect(await usageRow(userId, 'day:2026-11-11', 'try-on')).toEqual({
+        used: 0,
+        reserved: 3,
+      });
+    });
+
+    it('is also stopped by the overall budget, and leaves the other functions their room', async () => {
+      const userId = await newUser();
+      const ai = policy({
+        dailyMicroUsd: PICTURE_RESERVE + OUTFIT_RESERVE,
+        tryOnDailyMicroUsd: 10 * PICTURE_RESERVE,
+      });
+
+      expect(await reserveTryOn(userId, ai)).toBeNull();
+      expect(await reserveTryOn(userId, ai)).toMatchObject({
+        kind: 'spend',
+        period: { period: 'day:2026-11-11' },
+      });
+      expect(await reserveOutfit(userId, ai)).toBeNull();
+    });
+
+    it('releases the whole reserve from both budgets when no picture was made', async () => {
+      const userId = await newUser();
+      const ai = policy({});
+      await reserveTryOn(userId, ai);
+
+      await usage.settle(
+        userId,
+        usageWindows('try-on', ai, now).map((window) => ({
+          window,
+          counted: false,
+        })),
+        spendPeriods(ai, now, 'try-on'),
+        PICTURE_RESERVE,
+        0,
+      );
+
+      for (const period of ['day:2026-11-11', 'try-on:day:2026-11-11'])
+        expect(await spendRow(period)).toEqual({ reserved: 0, actual: 0 });
+      expect(await usageRow(userId, 'day:2026-11-11', 'try-on')).toEqual({
+        used: 0,
+        reserved: 0,
+      });
     });
   });
 
@@ -406,6 +497,57 @@ describe('AI limits and permissions, with the runtime role on a real database', 
     });
   });
 
+  describe('IdempotencyRepository with a lease', () => {
+    const key = 'tryon-Ab3dEf6hIj9kLm2n';
+    const secondsLeft = async (userId: string) =>
+      Number(
+        (
+          await owner.query<{ seconds: string }>(
+            'SELECT extract(epoch FROM expires_at - now()) AS seconds FROM idempotency_keys WHERE user_id = $1',
+            [userId],
+          )
+        ).rows[0].seconds,
+      );
+
+    it('holds an unfinished attempt only for its lease', async () => {
+      const userId = await newUser();
+      await keys.acquire(userId, key, 'try-on', 'hash-a', 180);
+
+      expect(await keys.acquire(userId, key, 'try-on', 'hash-a', 180)).toBe(
+        false,
+      );
+      expect(await secondsLeft(userId)).toBeLessThanOrEqual(180);
+    });
+
+    it('lets an attempt abandoned past its lease be taken over', async () => {
+      const userId = await newUser();
+      await keys.acquire(userId, key, 'try-on', 'hash-a', 180);
+      await owner.query(
+        "UPDATE idempotency_keys SET expires_at = now() - interval '1 second'",
+      );
+
+      expect(await keys.acquire(userId, key, 'try-on', 'hash-a', 180)).toBe(
+        true,
+      );
+    });
+
+    it('remembers a finished key for the full day, beyond the lease', async () => {
+      const userId = await newUser();
+      await keys.acquire(userId, key, 'try-on', 'hash-a', 180);
+
+      await keys.complete(userId, key, null);
+
+      expect(await secondsLeft(userId)).toBeGreaterThan(23 * 3_600);
+      expect(await keys.acquire(userId, key, 'try-on', 'hash-a', 180)).toBe(
+        false,
+      );
+      expect(await keys.find(userId, key)).toMatchObject({
+        state: 'completed',
+        response: null,
+      });
+    });
+  });
+
   describe('ConsentsRepository', () => {
     it('keeps the permissions of two people apart', async () => {
       const [ana, beto] = [await newUser(), await newUser()];
@@ -513,6 +655,10 @@ describe('AI limits and permissions, with the runtime role on a real database', 
     it('purges operational rows only once they expire', async () => {
       const userId = await newUser();
       await seed(userId);
+      // The rows were reserved at a fixed date; the purge reads the real clock.
+      await owner.query(
+        "UPDATE ai_usage SET expires_at = now() + interval '1 day' WHERE period NOT LIKE 'minute:%'",
+      );
       await owner.query(
         "UPDATE ai_usage SET expires_at = now() - interval '1 minute' WHERE period LIKE 'minute:%'",
       );

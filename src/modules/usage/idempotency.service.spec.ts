@@ -30,6 +30,21 @@ describe('IdempotencyService', () => {
       key,
       'outfit-choice',
       requestHash,
+      undefined,
+    );
+  });
+
+  it('holds the key only for the lease a slow function asks for', async () => {
+    keys.acquire.mockResolvedValue(true);
+
+    await service.begin(userId, key, 'try-on', body, 180);
+
+    expect(keys.acquire).toHaveBeenCalledWith(
+      userId,
+      key,
+      'try-on',
+      hashRequest('try-on', body),
+      180,
     );
   });
 

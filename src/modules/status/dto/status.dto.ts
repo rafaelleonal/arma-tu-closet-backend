@@ -5,12 +5,47 @@ export class FeatureStatusDto {
   enabled: boolean;
 }
 
+export class TryOnRouteDto {
+  @ApiProperty({
+    description: 'True when nothing is sent and no picture is generated.',
+  })
+  simulated: boolean;
+
+  @ApiProperty({
+    type: [String],
+    description: 'Who receives both photos, in the order they travel.',
+  })
+  processors: string[];
+
+  @ApiProperty({
+    description:
+      'Days a processor may keep the photos; 0 when dropped after answering.',
+  })
+  retentionDays: number;
+}
+
+export class TryOnStatusDto {
+  @ApiProperty()
+  enabled: boolean;
+
+  @ApiProperty({
+    type: TryOnRouteDto,
+    nullable: true,
+    description:
+      'The route the confirmation is written from. Null when the fitting room is off.',
+  })
+  route: TryOnRouteDto | null;
+}
+
 export class FeaturesDto {
   @ApiProperty({ type: FeatureStatusDto })
   garmentAnalysis: FeatureStatusDto;
 
   @ApiProperty({ type: FeatureStatusDto })
   outfitChoice: FeatureStatusDto;
+
+  @ApiProperty({ type: TryOnStatusDto })
+  tryOn: TryOnStatusDto;
 }
 
 export class StatusResponseDto {

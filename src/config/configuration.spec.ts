@@ -266,4 +266,175 @@ describe('parseEnvironment', () => {
     expect(() => parseEnvironment(env)).toThrow(ConfigurationError);
     expect(problemsOf(env).join(' ')).not.toContain('hunter2-canary');
   });
+
+  describe('the fitting room', () => {
+    const route = {
+      TRY_ON_PROVIDER: 'openrouter',
+      OPENROUTER_API_KEY: 'sk-or-test',
+      TRY_ON_MODEL: 'example/image-editor',
+      TRY_ON_UPSTREAM_PROVIDER: 'example-cloud/global',
+      TRY_ON_PROCESSORS: 'OpenRouter, Example Cloud',
+      TRY_ON_RETENTION_DAYS: '30',
+    };
+    const without = (name: keyof typeof route) => {
+      const { [name]: _removed, ...rest } = route;
+      return { ...development, ...rest };
+    };
+
+    it('is off by default, simulated, with nobody to name', () => {
+      const { tryOn } = parseEnvironment(development).ai;
+
+      expect(tryOn.enabled).toBe(false);
+      expect(tryOn.model).toBeNull();
+      expect(tryOn.route).toEqual({
+        simulated: true,
+        processors: [],
+        retentionDays: 0,
+      });
+    });
+
+    it('has its own switch: turning it on turns nothing else on', () => {
+      const { ai } = parseEnvironment({
+        ...development,
+        FEATURE_TRY_ON: 'true',
+      });
+
+      expect(ai.tryOn.enabled).toBe(true);
+      expect(ai.functions['garment-analysis'].enabled).toBe(false);
+      expect(ai.functions['outfit-choice'].enabled).toBe(false);
+    });
+
+    it('stays off when every other function is on', () => {
+      const { ai } = parseEnvironment({
+        ...development,
+        FEATURE_GARMENT_ANALYSIS: 'true',
+        FEATURE_OUTFIT_CHOICE: 'true',
+      });
+
+      expect(ai.tryOn.enabled).toBe(false);
+    });
+
+    it('describes a complete route as the app will show it', () => {
+      const { tryOn } = parseEnvironment({
+        ...development,
+        ...route,
+        FEATURE_TRY_ON: 'true',
+      }).ai;
+
+      expect(tryOn).toMatchObject({
+        enabled: true,
+        model: 'example/image-editor',
+        upstreamProvider: 'example-cloud/global',
+        zeroDataRetention: false,
+        route: {
+          simulated: false,
+          processors: ['OpenRouter', 'Example Cloud'],
+          retentionDays: 30,
+        },
+      });
+    });
+
+    it.each([
+      [
+        'OPENROUTER_API_KEY',
+        'OPENROUTER_API_KEY is required by TRY_ON_PROVIDER',
+      ],
+      ['TRY_ON_MODEL', 'TRY_ON_MODEL is required by TRY_ON_PROVIDER'],
+      [
+        'TRY_ON_UPSTREAM_PROVIDER',
+        'TRY_ON_UPSTREAM_PROVIDER is required by TRY_ON_PROVIDER',
+      ],
+      [
+        'TRY_ON_RETENTION_DAYS',
+        'TRY_ON_RETENTION_DAYS is required by TRY_ON_PROVIDER',
+      ],
+      [
+        'TRY_ON_PROCESSORS',
+        'TRY_ON_PROCESSORS must name OpenRouter first and then the final provider',
+      ],
+    ] as const)(
+      'refuses to start with a real provider and no %s, whatever the switch says',
+      (name, problem) => {
+        expect(problemsOf(without(name))).toContain(problem);
+        expect(
+          problemsOf({ ...without(name), FEATURE_TRY_ON: 'true' }),
+        ).toContain(problem);
+      },
+    );
+
+    it.each(['Example Cloud', 'Example Cloud, OpenRouter', 'OpenRouter'])(
+      'refuses a notice that does not start with OpenRouter and name who follows: %s',
+      (processors) => {
+        expect(
+          problemsOf({
+            ...development,
+            ...route,
+            TRY_ON_PROCESSORS: processors,
+          }),
+        ).toContain(
+          'TRY_ON_PROCESSORS must name OpenRouter first and then the final provider',
+        );
+      },
+    );
+
+    it('refuses a promise of no retention that the request does not ask for', () => {
+      const env = { ...development, ...route, TRY_ON_RETENTION_DAYS: '0' };
+
+      expect(problemsOf(env)).toContain(
+        'TRY_ON_RETENTION_DAYS of 0 requires TRY_ON_ZDR=true',
+      );
+      expect(problemsOf({ ...env, TRY_ON_ZDR: 'true' })).toEqual([]);
+    });
+
+    it.each(['-1', '1.5', 'never'])('refuses %s as a retention', (days) => {
+      expect(
+        problemsOf({ ...development, ...route, TRY_ON_RETENTION_DAYS: days }),
+      ).toContain('TRY_ON_RETENTION_DAYS must be a whole number of days');
+    });
+
+    it('refuses to show a simulation to real people', () => {
+      expect(problemsOf({ ...production, FEATURE_TRY_ON: 'true' })).toContain(
+        'FEATURE_TRY_ON cannot use the simulated provider in production',
+      );
+    });
+
+    it('waits two minutes for a picture unless told otherwise, within bounds', () => {
+      expect(parseEnvironment(development).ai.tryOn.timeoutMs).toBe(120_000);
+      expect(
+        parseEnvironment({ ...development, TRY_ON_TIMEOUT_MS: '90000' }).ai
+          .tryOn.timeoutMs,
+      ).toBe(90_000);
+      expect(
+        problemsOf({ ...development, TRY_ON_TIMEOUT_MS: '600000' }),
+      ).toContain('TRY_ON_TIMEOUT_MS must be between 5000 and 280000');
+    });
+
+    it('starts from a conservative reserve and its own caps, all configurable', () => {
+      const { tryOn } = parseEnvironment(development).ai;
+
+      expect(tryOn).toMatchObject({
+        dailyLimit: 10,
+        monthlyLimit: 40,
+        reserveMicroUsd: 300_000,
+        budget: { dailyMicroUsd: 1_500_000, monthlyMicroUsd: 6_000_000 },
+      });
+      expect(
+        parseEnvironment({ ...development, TRY_ON_RESERVE_MICROUSD: '90000' })
+          .ai.tryOn.reserveMicroUsd,
+      ).toBe(90_000);
+    });
+
+    it('accepts only the size and quality options the image API documents', () => {
+      expect(
+        problemsOf({
+          ...development,
+          TRY_ON_RESOLUTION: 'huge',
+          TRY_ON_QUALITY: 'best',
+        }),
+      ).toEqual([
+        'TRY_ON_RESOLUTION must be one of 512, 768, 1K, 1.5K, 2K, 2.5K, 3.5K, 4K',
+        'TRY_ON_QUALITY must be one of auto, low, medium, high',
+      ]);
+    });
+  });
 });

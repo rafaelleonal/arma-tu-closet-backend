@@ -28,13 +28,17 @@ import {
   type OutfitChoiceResponse,
 } from './contracts/outfit-choice.contract';
 import {
+  callWithTimeout,
+  costOf,
   GARMENT_ANALYSIS_PROVIDER,
   OUTFIT_CHOICE_PROVIDER,
   type GarmentAnalysisProvider,
   ProviderError,
+  ProviderTimeout,
   type OutfitChoiceProvider,
   type ProviderResult,
   type TokenUsage,
+  validUsage,
 } from './providers/ai-provider';
 
 /** What the provider's answer means for the person who asked. */
@@ -59,8 +63,6 @@ type Attempt<T> = { actualMicroUsd: number } & (
   | { kind: 'declined'; declined: AppException }
   | { kind: 'failed'; error: AppException }
 );
-
-class ProviderTimeout extends Error {}
 
 type AttemptLog = (
   outcome: AiCallLogEntry['outcome'],
@@ -214,13 +216,16 @@ export class AiService {
 
     let result: ProviderResult;
     try {
-      result = await this.callWithTimeout((signal) => job.call(signal));
+      result = await callWithTimeout(
+        (signal) => job.call(signal),
+        this.ai().providerTimeoutMs,
+      );
     } catch (error) {
       return this.failedAttempt(error, reservation, log);
     }
 
     const usage = validUsage(result.usage);
-    const actualMicroUsd = costOf(result, reservation);
+    const actualMicroUsd = costOf(result, reservation.reservedMicroUsd);
     let interpretation: Interpretation<T>;
     try {
       interpretation = job.interpret(result.output);
@@ -274,27 +279,6 @@ export class AiService {
     };
   }
 
-  private async callWithTimeout(
-    call: (signal: AbortSignal) => Promise<ProviderResult>,
-  ): Promise<ProviderResult> {
-    const controller = new AbortController();
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new ProviderTimeout());
-      }, this.ai().providerTimeoutMs);
-    });
-    const pending = Promise.resolve().then(() => call(controller.signal));
-    // A provider that rejects after the timeout must not crash the process.
-    pending.catch(() => undefined);
-    try {
-      return await Promise.race([pending, timeout]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   private assertEnabled(fn: AiFunction): void {
     if (!this.ai().functions[fn].enabled)
       throw new AppException(
@@ -322,20 +306,4 @@ export class AiService {
 
 function unavailable(): AppException {
   return new AppException(HttpStatus.BAD_GATEWAY, 'AI_UNAVAILABLE');
-}
-
-/** The reported cost when it is a usable amount; the reserve otherwise. */
-function costOf(result: ProviderResult, reservation: Reservation): number {
-  const cost = result.costMicroUsd;
-  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0
-    ? Math.ceil(cost)
-    : reservation.reservedMicroUsd;
-}
-
-function validUsage(usage: TokenUsage | null): TokenUsage | null {
-  const isCount = (value: unknown) =>
-    typeof value === 'number' && Number.isFinite(value) && value >= 0;
-  return usage && isCount(usage.inputTokens) && isCount(usage.outputTokens)
-    ? { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }
-    : null;
 }

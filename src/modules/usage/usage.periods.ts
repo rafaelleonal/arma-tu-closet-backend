@@ -1,9 +1,12 @@
 import type { AiConfig } from '../../config/configuration';
-import type { AiFunction } from '../../shared/ai/ai-function';
+import {
+  TRY_ON_FUNCTION,
+  type MeteredFunction,
+} from '../../shared/ai/ai-function';
 
 export interface UsageWindow {
   /** 'all' for the rate window, which covers every function together. */
-  function: AiFunction | 'all';
+  function: MeteredFunction | 'all';
   period: string;
   limit: number;
   kind: 'minute' | 'day' | 'month';
@@ -38,17 +41,25 @@ function nextMonth(now: Date): Date {
 
 const after = (date: Date, ms: number) => new Date(date.getTime() + ms);
 
+/** The limits and the reserve of a function, wherever its settings live. */
+export function meteringOf(
+  fn: MeteredFunction,
+  ai: AiConfig,
+): { dailyLimit: number; monthlyLimit: number; reserveMicroUsd: number } {
+  return fn === TRY_ON_FUNCTION ? ai.tryOn : ai.functions[fn];
+}
+
 export const dayPeriod = (now: Date) => `day:${now.toISOString().slice(0, 10)}`;
 export const monthPeriod = (now: Date) =>
   `month:${now.toISOString().slice(0, 7)}`;
 
 /** Windows are UTC and fixed: every instance computes the same keys. */
 export function usageWindows(
-  fn: AiFunction,
+  fn: MeteredFunction,
   ai: AiConfig,
   now: Date,
 ): UsageWindow[] {
-  const limits = ai.functions[fn];
+  const limits = meteringOf(fn, ai);
   return [
     {
       function: 'all',
@@ -77,19 +88,37 @@ export function usageWindows(
   ];
 }
 
-export function spendPeriods(ai: AiConfig, now: Date): SpendPeriod[] {
-  return [
+/**
+ * Every function spends from the overall budget. The fitting room also has
+ * its own, smaller one: a picture costs many times what a text answer does,
+ * and it must not be able to use up what the other functions need.
+ */
+export function spendPeriods(
+  ai: AiConfig,
+  now: Date,
+  fn?: MeteredFunction,
+): SpendPeriod[] {
+  const periods = (
+    prefix: string,
+    budget: { dailyMicroUsd: number; monthlyMicroUsd: number },
+  ): SpendPeriod[] => [
     {
-      period: dayPeriod(now),
-      capMicroUsd: ai.budget.dailyMicroUsd,
+      period: `${prefix}${dayPeriod(now)}`,
+      capMicroUsd: budget.dailyMicroUsd,
       resetsAt: nextDay(now),
       expiresAt: after(nextDay(now), 35 * DAY_MS),
     },
     {
-      period: monthPeriod(now),
-      capMicroUsd: ai.budget.monthlyMicroUsd,
+      period: `${prefix}${monthPeriod(now)}`,
+      capMicroUsd: budget.monthlyMicroUsd,
       resetsAt: nextMonth(now),
       expiresAt: after(nextMonth(now), 400 * DAY_MS),
     },
   ];
+  return fn === TRY_ON_FUNCTION
+    ? [
+        ...periods('', ai.budget),
+        ...periods(`${TRY_ON_FUNCTION}:`, ai.tryOn.budget),
+      ]
+    : periods('', ai.budget);
 }

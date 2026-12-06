@@ -5,8 +5,10 @@ import { CATEGORIES, COLOR_OPTIONS } from './wardrobe-vocabulary';
 
 /** 1.5 MiB: the app reduces and re-encodes the photo before sending it. */
 export const MAX_IMAGE_BYTES = 1_572_864;
-const MAX_IMAGE_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
-export const GARMENT_ANALYSIS_BODY_BYTES = MAX_IMAGE_BASE64_LENGTH + 256;
+/** Length of the base64 text that encodes this many bytes. */
+export const base64LengthOf = (bytes: number) => Math.ceil(bytes / 3) * 4;
+export const GARMENT_ANALYSIS_BODY_BYTES =
+  base64LengthOf(MAX_IMAGE_BYTES) + 256;
 
 export const garmentAnalysisRequest = z
   .object({ imageDataUrl: z.string().max(GARMENT_ANALYSIS_BODY_BYTES) })
@@ -50,13 +52,16 @@ function matchesFormat(bytes: Buffer, mediaType: string): boolean {
  * The declared type never decides the format: the bytes do. Checked before
  * any quota is reserved, so an invalid photo costs the person nothing.
  */
-export function parseImageDataUrl(imageDataUrl: string): AnalysisImage {
+export function parseImageDataUrl(
+  imageDataUrl: string,
+  maxBytes: number = MAX_IMAGE_BYTES,
+): AnalysisImage {
   const invalid = () =>
     new AppException(HttpStatus.BAD_REQUEST, 'IMAGE_INVALID');
   const match = DATA_URL.exec(imageDataUrl);
   if (!match) throw invalid();
   const [, mediaType, encoded] = match;
-  if (encoded.length > MAX_IMAGE_BASE64_LENGTH)
+  if (encoded.length > base64LengthOf(maxBytes))
     throw new AppException(HttpStatus.PAYLOAD_TOO_LARGE, 'IMAGE_TOO_LARGE');
   const bytes = Buffer.from(encoded, 'base64');
   const isCanonical = bytes.length > 0 && bytes.toString('base64') === encoded;

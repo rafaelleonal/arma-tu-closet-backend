@@ -112,6 +112,7 @@ describe('API', () => {
         features: {
           garmentAnalysis: { enabled: false },
           outfitChoice: { enabled: false },
+          tryOn: { enabled: false, route: null },
         },
       });
     });

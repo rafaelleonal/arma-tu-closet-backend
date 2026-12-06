@@ -42,6 +42,10 @@ export const ERROR_MESSAGES = {
   AI_UNAVAILABLE:
     'No se pudo completar con IA. Inténtalo de nuevo o continúa a mano.',
   AI_TIMEOUT: 'La IA tardó demasiado. Inténtalo de nuevo o continúa a mano.',
+  TRY_ON_REJECTED:
+    'No se pudo generar la imagen con estas fotos. Prueba con otra foto.',
+  TRY_ON_RESPONSE_INVALID:
+    'La imagen generada no se pudo usar. Inténtalo de nuevo.',
   INTERNAL_ERROR: 'Algo falló de nuestro lado. Inténtalo de nuevo.',
 } as const;
 

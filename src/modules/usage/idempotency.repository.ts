@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/database/prisma.service';
 
 export type IdempotencyState = 'in_progress' | 'completed' | 'failed';
@@ -12,6 +12,7 @@ export interface IdempotencyRecord {
 }
 
 export const IDEMPOTENCY_TTL_HOURS = 24;
+const IDEMPOTENCY_TTL_SECONDS = IDEMPOTENCY_TTL_HOURS * 3_600;
 
 @Injectable()
 export class IdempotencyRepository {
@@ -20,19 +21,21 @@ export class IdempotencyRepository {
   /**
    * One statement decides who owns the key. A new key is taken; an expired
    * one, or a failed attempt with the same content, is taken over. Anything
-   * else leaves the row untouched and returns false.
+   * else leaves the row untouched and returns false. `leaseSeconds` is how
+   * long the attempt may stay unfinished before the key can be taken over.
    */
   async acquire(
     userId: string,
     key: string,
     fn: string,
     requestHash: string,
+    leaseSeconds: number = IDEMPOTENCY_TTL_SECONDS,
   ): Promise<boolean> {
     const acquired = await this.prisma.$queryRaw<unknown[]>`
       INSERT INTO idempotency_keys
         (user_id, key, function, request_hash, state, expires_at)
       VALUES (${userId}::uuid, ${key}, ${fn}, ${requestHash}, 'in_progress',
-              now() + make_interval(hours => ${IDEMPOTENCY_TTL_HOURS}::int))
+              now() + make_interval(secs => ${leaseSeconds}::int))
       ON CONFLICT (user_id, key) DO UPDATE
       SET function = EXCLUDED.function,
           request_hash = EXCLUDED.request_hash,
@@ -66,16 +69,23 @@ export class IdempotencyRepository {
     };
   }
 
-  /** `response` is null whenever the answer derives from a photo. */
+  /**
+   * `response` is null whenever the answer derives from a photo. A finished
+   * key is remembered for the full period, whatever lease it was taken with.
+   */
   async complete(
     userId: string,
     key: string,
     response: Prisma.InputJsonValue | null,
   ): Promise<void> {
-    await this.prisma.idempotency_keys.updateMany({
-      where: { user_id: userId, key, state: 'in_progress' },
-      data: { state: 'completed', response: response ?? Prisma.DbNull },
-    });
+    const kept = response === null ? null : JSON.stringify(response);
+    await this.prisma.$executeRaw`
+      UPDATE idempotency_keys
+      SET state = 'completed',
+          response = ${kept}::jsonb,
+          expires_at = now() + make_interval(hours => ${IDEMPOTENCY_TTL_HOURS}::int)
+      WHERE user_id = ${userId}::uuid AND key = ${key}
+        AND state = 'in_progress'`;
   }
 
   async fail(userId: string, key: string): Promise<void> {

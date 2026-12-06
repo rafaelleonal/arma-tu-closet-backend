@@ -17,7 +17,17 @@ describe('StatusService', () => {
   const logger = mock<SafeLogger>();
   let service: StatusService;
 
-  function configure(garmentEnabled: boolean, outfitEnabled: boolean) {
+  const route = {
+    simulated: false,
+    processors: ['OpenRouter', 'Example Cloud'],
+    retentionDays: 30,
+  };
+
+  function configure(
+    garmentEnabled: boolean,
+    outfitEnabled: boolean,
+    tryOnEnabled = false,
+  ) {
     const values: Record<string, unknown> = {
       appVersion: 'abc123',
       ai: {
@@ -25,6 +35,7 @@ describe('StatusService', () => {
           'garment-analysis': { enabled: garmentEnabled },
           'outfit-choice': { enabled: outfitEnabled },
         },
+        tryOn: { enabled: tryOnEnabled, route },
       },
     };
     config.get.mockImplementation((key: string) => values[key]);
@@ -45,8 +56,33 @@ describe('StatusService', () => {
       features: {
         garmentAnalysis: { enabled: true },
         outfitChoice: { enabled: false },
+        tryOn: { enabled: false, route: null },
       },
     });
+  });
+
+  it('reports the fitting room on its own, with the route the app must show', async () => {
+    configure(false, false, true);
+
+    const { features } = await service.getStatus(now);
+
+    expect(features).toEqual({
+      garmentAnalysis: { enabled: false },
+      outfitChoice: { enabled: false },
+      tryOn: { enabled: true, route },
+    });
+  });
+
+  it('names no route while the fitting room has no budget left', async () => {
+    configure(true, false, true);
+    usage.hasBudgetFor.mockImplementation((fn) =>
+      Promise.resolve(fn !== 'try-on'),
+    );
+
+    const { features } = await service.getStatus(now);
+
+    expect(features.tryOn).toEqual({ enabled: false, route: null });
+    expect(features.garmentAnalysis.enabled).toBe(true);
   });
 
   it('does not look at the budget of a function that is switched off', async () => {
@@ -65,7 +101,7 @@ describe('StatusService', () => {
 
     const status = await service.getStatus(now);
 
-    expect(status.features).toEqual({
+    expect(status.features).toMatchObject({
       garmentAnalysis: { enabled: true },
       outfitChoice: { enabled: false },
     });

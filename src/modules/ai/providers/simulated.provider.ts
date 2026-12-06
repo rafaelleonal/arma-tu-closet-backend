@@ -1,8 +1,10 @@
 import { SIMULATED_PROVIDER } from '../../../config/configuration';
+import type { CleanImage } from '../contracts/try-on.contract';
 import type {
   GarmentAnalysisProvider,
   OutfitChoiceProvider,
   ProviderResult,
+  TryOnProvider,
 } from './ai-provider';
 
 /**
@@ -39,6 +41,22 @@ export class SimulatedOutfitProvider implements OutfitChoiceProvider {
       usage: { inputTokens: 1_450, outputTokens: 200 },
       // The plan's estimate for a typical choice.
       costMicroUsd: 4_900,
+    });
+  }
+}
+
+/**
+ * Like the app's own simulation: it answers with the person's photo, already
+ * sanitized, and nothing is generated or sent. The response says so.
+ */
+export class SimulatedTryOnProvider implements TryOnProvider {
+  readonly id = SIMULATED_PROVIDER;
+
+  generate(photos: { person: CleanImage }): Promise<ProviderResult> {
+    return Promise.resolve({
+      output: { status: 'image', bytes: photos.person.bytes },
+      usage: null,
+      costMicroUsd: 0,
     });
   }
 }

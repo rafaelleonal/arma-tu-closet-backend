@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type { AiFunction } from '../../shared/ai/ai-function';
+import type { MeteredFunction } from '../../shared/ai/ai-function';
 import { AppException } from '../../shared/errors/app.exception';
 import { IdempotencyRepository } from './idempotency.repository';
 
@@ -10,7 +10,7 @@ export type IdempotencyClaim =
 
 const KEY_FORMAT = /^[A-Za-z0-9_-]{16,128}$/;
 
-export function hashRequest(fn: AiFunction, body: unknown): string {
+export function hashRequest(fn: MeteredFunction, body: unknown): string {
   return createHash('sha256')
     .update(`${fn}\n${JSON.stringify(body)}`)
     .digest('hex');
@@ -18,7 +18,9 @@ export function hashRequest(fn: AiFunction, body: unknown): string {
 
 /**
  * A retry with the same Idempotency-Key never charges twice: it gets the
- * earlier answer when one was kept, or a conflict.
+ * earlier answer when one was kept, or a conflict that tells an attempt
+ * still running (`REQUEST_IN_PROGRESS`) from one that already ended and
+ * whose answer was not kept (`ALREADY_PROCESSED`).
  */
 @Injectable()
 export class IdempotencyService {
@@ -27,8 +29,14 @@ export class IdempotencyService {
   async begin(
     userId: string,
     rawKey: unknown,
-    fn: AiFunction,
+    fn: MeteredFunction,
     body: unknown,
+    /**
+     * How long an attempt may hold the key before it counts as abandoned.
+     * Set by a slow function, so a process that died mid-call does not leave
+     * the key "in progress" for a whole day.
+     */
+    leaseSeconds?: number,
   ): Promise<{ key: string; claim: IdempotencyClaim }> {
     if (typeof rawKey !== 'string' || !KEY_FORMAT.test(rawKey))
       throw new AppException(
@@ -36,7 +44,7 @@ export class IdempotencyService {
         'IDEMPOTENCY_KEY_REQUIRED',
       );
     const requestHash = hashRequest(fn, body);
-    if (await this.keys.acquire(userId, rawKey, fn, requestHash))
+    if (await this.keys.acquire(userId, rawKey, fn, requestHash, leaseSeconds))
       return { key: rawKey, claim: { status: 'acquired' } };
 
     const existing = await this.keys.find(userId, rawKey);

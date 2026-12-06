@@ -26,4 +26,5 @@ Object.assign(process.env, {
   TASKS_SERVICE_ACCOUNT_EMAIL: TEST_TASKS.serviceAccountEmail,
   FEATURE_GARMENT_ANALYSIS: 'false',
   FEATURE_OUTFIT_CHOICE: 'false',
+  FEATURE_TRY_ON: 'false',
 });

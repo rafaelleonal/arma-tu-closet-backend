@@ -7,8 +7,10 @@ import { configureApp } from '../../src/app.setup';
 import {
   GARMENT_ANALYSIS_PROVIDER,
   OUTFIT_CHOICE_PROVIDER,
+  TRY_ON_PROVIDER,
   type GarmentAnalysisProvider,
   type OutfitChoiceProvider,
+  type TryOnProvider,
 } from '../../src/modules/ai/providers/ai-provider';
 import {
   TASK_TOKEN_VERIFIER,
@@ -44,6 +46,8 @@ export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 export async function createTestApp(providers: {
   garment: GarmentAnalysisProvider;
   outfit: OutfitChoiceProvider;
+  /** Left out, the app keeps the simulated fitting room it is configured with. */
+  tryOn?: TryOnProvider;
 }): Promise<TestApp> {
   const logLines: string[] = [];
   jest.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
@@ -56,7 +60,12 @@ export async function createTestApp(providers: {
     deleteUser: jest.fn<Promise<void>, [string]>().mockResolvedValue(),
   };
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  let builder = Test.createTestingModule({ imports: [AppModule] });
+  if (providers.tryOn)
+    builder = builder
+      .overrideProvider(TRY_ON_PROVIDER)
+      .useValue(providers.tryOn);
+  const moduleRef = await builder
     .overrideProvider(USER_TOKEN_VERIFIER)
     .useValue(
       new JwksTokenVerifier(sessions.keySet, {

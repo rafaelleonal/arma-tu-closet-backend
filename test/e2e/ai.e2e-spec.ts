@@ -545,6 +545,7 @@ describe('AI endpoints', () => {
       expect(enabledBefore.body.features).toEqual({
         garmentAnalysis: { enabled: true },
         outfitChoice: { enabled: true },
+        tryOn: { enabled: false, route: null },
       });
       await t.owner.query(
         "INSERT INTO ai_spend (period, actual_microusd, expires_at) VALUES ($1, $2, now() + interval '35 days')",
@@ -564,6 +565,7 @@ describe('AI endpoints', () => {
       expect(afterCap.body.features).toEqual({
         garmentAnalysis: { enabled: true },
         outfitChoice: { enabled: false },
+        tryOn: { enabled: false, route: null },
       });
     });
 

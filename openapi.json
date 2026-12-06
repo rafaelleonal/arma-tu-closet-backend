@@ -465,12 +465,73 @@
           "AI"
         ]
       }
+    },
+    "/api/try-ons": {
+      "post": {
+        "operationId": "TryOnController_generate",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "One per garment and photo, 16 to 128 URL-safe characters. The same key never pays for a second picture: while the first attempt runs it gets 409 REQUEST_IN_PROGRESS, and once it ended, 409 ALREADY_PROCESSED. The picture is not stored, so a lost answer needs a new key.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "personImageDataUrl": {
+                    "type": "string",
+                    "maxLength": 8389120
+                  },
+                  "garmentImageDataUrl": {
+                    "type": "string",
+                    "maxLength": 8389120
+                  }
+                },
+                "required": [
+                  "personImageDataUrl",
+                  "garmentImageDataUrl"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryOnResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "AI"
+        ]
+      }
     }
   },
   "info": {
     "title": "Arma tu outfit API",
     "description": "Optional accounts and cloud functions. The closet stays on the phone.",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "contact": {}
   },
   "tags": [],
@@ -528,6 +589,53 @@
           "enabled"
         ]
       },
+      "TryOnRouteDto": {
+        "type": "object",
+        "properties": {
+          "simulated": {
+            "type": "boolean",
+            "description": "True when nothing is sent and no picture is generated."
+          },
+          "processors": {
+            "description": "Who receives both photos, in the order they travel.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "retentionDays": {
+            "type": "number",
+            "description": "Days a processor may keep the photos; 0 when dropped after answering."
+          }
+        },
+        "required": [
+          "simulated",
+          "processors",
+          "retentionDays"
+        ]
+      },
+      "TryOnStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "route": {
+            "nullable": true,
+            "description": "The route the confirmation is written from. Null when the fitting room is off.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TryOnRouteDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "route"
+        ]
+      },
       "FeaturesDto": {
         "type": "object",
         "properties": {
@@ -536,11 +644,15 @@
           },
           "outfitChoice": {
             "$ref": "#/components/schemas/FeatureStatusDto"
+          },
+          "tryOn": {
+            "$ref": "#/components/schemas/TryOnStatusDto"
           }
         },
         "required": [
           "garmentAnalysis",
-          "outfitChoice"
+          "outfitChoice",
+          "tryOn"
         ]
       },
       "StatusResponseDto": {
@@ -708,6 +820,23 @@
         },
         "required": [
           "index"
+        ]
+      },
+      "TryOnResponseDto": {
+        "type": "object",
+        "properties": {
+          "imageDataUrl": {
+            "type": "string",
+            "description": "The picture as `data:image/jpeg;base64,…`. An approximate view: it never becomes closet data and is not stored."
+          },
+          "simulated": {
+            "type": "boolean",
+            "description": "True when no picture was generated and this is the person’s own photo."
+          }
+        },
+        "required": [
+          "imageDataUrl",
+          "simulated"
         ]
       }
     }

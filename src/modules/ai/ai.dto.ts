@@ -26,6 +26,20 @@ export class OutfitChoiceResponseDto {
   index: number;
 }
 
+export class TryOnResponseDto {
+  @ApiProperty({
+    description:
+      'The picture as `data:image/jpeg;base64,…`. An approximate view: it never becomes closet data and is not stored.',
+  })
+  imageDataUrl: string;
+
+  @ApiProperty({
+    description:
+      'True when no picture was generated and this is the person’s own photo.',
+  })
+  simulated: boolean;
+}
+
 /** The request contract is the zod schema; this publishes it in OpenAPI. */
 export function openApiSchemaOf(schema: ZodType): Record<string, unknown> {
   const { $schema: _dialect, ...jsonSchema } = z.toJSONSchema(schema);

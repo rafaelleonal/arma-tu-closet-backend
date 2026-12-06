@@ -10,6 +10,8 @@ Comunica en español. El código, los identificadores, los comentarios y las pru
 
 Ni a la base ni a los registros: bytes de imagen, resultados de analizar una foto, selfies, tono de colorimetría, IP, tokens, URLs firmadas ni contraseñas. Una foto de una persona nunca llega a esta API ni a un proveedor.
 
+Única excepción, por [ADR-014](../arma-tu-outift/docs/adr/0014-probador-con-foto-de-la-persona.md): el probador (`POST /api/try-ons`) recibe una foto de la persona y la de una prenda, solo para generar esa imagen. Las dos fotos y la imagen generada pasan por memoria: no se guardan, no se registran y no se cachean, y los metadatos se quitan antes de reenviarlas. La app confirma cada envío, así que no hay permiso guardado. Ninguna otra ruta acepta una foto de una persona y la colorimetría sigue en el teléfono.
+
 ### 2. Registros con lista cerrada
 
 `SafeLogger` es el único que escribe; `console` está prohibido por lint. Sus campos son ruta, estado, código de error, duración, versión de la app y, para una llamada de IA, proveedor, modelo, resultado y tokens. Para registrar algo nuevo se añade un campo con tipo, nunca un objeto libre. Un error se registra por su clase y sus líneas de código, sin mensaje: el error de un SDK de proveedor puede guardar la petición, foto incluida. Por eso un adaptador lo convierte en `ProviderError`, que solo conserva el código HTTP. La prueba e2e de la cadena canaria debe seguir pasando.
@@ -47,6 +49,8 @@ Cuotas y gasto se reservan antes de llamar a un proveedor y se ajustan después.
 ### 8. La IA solo propone
 
 Un proveedor responde dentro de un contrato cerrado y se valida de nuevo al recibirlo, sea real o simulado. Nada fuera del contrato pasa: ni material, talla, género u otros atributos inferidos, ni texto libre. Esta API nunca guarda una prenda ni confirma atributos. Los modelos se eligen por configuración a través de OpenRouter; no añadas un adaptador por proveedor sin una razón medida. Un adaptador implementa la interfaz de `ai-provider.ts`, no reintenta, respeta la señal de cancelación y no escribe la petición en registros, disco ni caché. Sus pruebas usan `fakeTransport`: nunca una clave ni una llamada real. Distingue siempre pruebas con proveedor simulado de inferencia real.
+
+El probador es la excepción acotada de ADR-014: su salida es una imagen, no un objeto estructurado. Su contrato cerrado es «una imagen o una negativa»: la imagen se decodifica y se recodifica al recibirla, cualquier texto que la acompañe se descarta y nada de ella se guarda ni se confirma como dato del clóset. Solo sale por la ruta fijada en la configuración (modelo, proveedor final fijado, `data_collection: 'deny'` y retención declarada) y con su propio interruptor, que no enciende ninguna otra función.
 
 ### 9. Respuestas
 

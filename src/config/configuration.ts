@@ -34,12 +34,53 @@ export interface AiFunctionConfig {
   reserveMicroUsd: number;
 }
 
+/**
+ * Where the fitting room's two photos go, as the app's confirmation shows it.
+ * Mirrors `TryOnRoute` in the app: the notice is written from these values.
+ */
+export interface TryOnRoute {
+  /** True when nothing leaves this process and no picture is generated. */
+  simulated: boolean;
+  /** Who receives both photos, in the order they travel. */
+  processors: string[];
+  /** Days a processor may keep the photos; 0 when dropped after answering. */
+  retentionDays: number;
+}
+
+/**
+ * The fitting room (ADR-014): the only function that receives a photo of a
+ * person. Its switch is its own, and it is on only with a complete route.
+ */
+export interface TryOnConfig {
+  enabled: boolean;
+  provider: string;
+  /** OpenRouter image model slug. Null with the simulated provider. */
+  model: string | null;
+  /** The one OpenRouter provider the request is pinned to, without fallback. */
+  upstreamProvider: string | null;
+  /** Asks OpenRouter to route to zero-data-retention endpoints only. */
+  zeroDataRetention: boolean;
+  /** Sent only when set: support and cost vary per model. */
+  resolution: string | null;
+  quality: string | null;
+  route: TryOnRoute;
+  /** Editing a picture takes far longer than a text answer. */
+  timeoutMs: number;
+  dailyLimit: number;
+  monthlyLimit: number;
+  /** Per picture. Unmeasured, so conservative; see the README. */
+  reserveMicroUsd: number;
+  /** Its own cap, inside the overall AI budget. */
+  budget: { dailyMicroUsd: number; monthlyMicroUsd: number };
+}
+
 export interface AiConfig {
   /** Calls per person and minute, across every function. */
   ratePerMinute: number;
   providerTimeoutMs: number;
   budget: { dailyMicroUsd: number; monthlyMicroUsd: number };
   functions: Record<AiFunction, AiFunctionConfig>;
+  tryOn: TryOnConfig;
   /** Secret. Read by the provider adapter only; never logged or returned. */
   openRouterApiKey: string | null;
 }
@@ -82,6 +123,28 @@ const DEFAULT_MODEL = 'anthropic/claude-opus-5.5';
 
 /** `author/model`, with an optional variant such as `:free`. */
 const MODEL_SLUG = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._:-]*$/;
+
+/** OpenRouter provider slug: `provider[/variant][/region][/tier]`. */
+const UPSTREAM_PROVIDER_SLUG =
+  /^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9.-]*){0,3}$/;
+/** A name the app shows to the person: plain text, nothing to interpret. */
+const PROCESSOR_NAME = /^[A-Za-z0-9][A-Za-z0-9 .&-]{0,39}$/;
+/** Every photo of the fitting room passes through OpenRouter first. */
+const OPENROUTER_PROCESSOR = 'OpenRouter';
+const MAX_RETENTION_DAYS = 3_650;
+/** Values OpenRouter's image API documents; which apply depends on the model. */
+export const TRY_ON_RESOLUTIONS = [
+  '512',
+  '768',
+  '1K',
+  '1.5K',
+  '2K',
+  '2.5K',
+  '3.5K',
+  '4K',
+] as const;
+export const TRY_ON_QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
+const TRY_ON_TIMEOUT_MS = { fallback: 120_000, min: 5_000, max: 280_000 };
 
 /** Names the offending variables only; a value never reaches a log. */
 export class ConfigurationError extends Error {
@@ -177,6 +240,7 @@ export function parseEnvironment(env: Environment): AppConfig {
         monthlyLimit: 100,
       }),
     },
+    tryOn: readTryOn(env, problems, isProduction),
     openRouterApiKey: read('OPENROUTER_API_KEY') ?? null,
   };
 
@@ -316,5 +380,140 @@ function readAiFunction(
       defaults.reserveMicroUsd,
       problems,
     ),
+  };
+}
+
+/**
+ * The fitting room never runs half-configured: with a real provider every
+ * part of the route is required, whatever the switch says, and the notice
+ * the app shows cannot leave OpenRouter out.
+ */
+function readTryOn(
+  env: Environment,
+  problems: string[],
+  isProduction: boolean,
+): TryOnConfig {
+  const read = (name: string) => env[name]?.trim() || undefined;
+  const enabled = readFlag(env, 'FEATURE_TRY_ON', problems);
+  const provider = read('TRY_ON_PROVIDER') ?? SIMULATED_PROVIDER;
+  const isReal = provider === OPENROUTER_PROVIDER;
+  const model = read('TRY_ON_MODEL') ?? null;
+  const upstreamProvider = read('TRY_ON_UPSTREAM_PROVIDER') ?? null;
+  const zeroDataRetention = readFlag(env, 'TRY_ON_ZDR', problems);
+  const resolution = read('TRY_ON_RESOLUTION') ?? null;
+  const quality = read('TRY_ON_QUALITY') ?? null;
+  const processors = (read('TRY_ON_PROCESSORS') ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const rawRetention = read('TRY_ON_RETENTION_DAYS');
+  const retentionDays = Number(rawRetention ?? Number.NaN);
+  const rawTimeout = read('TRY_ON_TIMEOUT_MS');
+  const timeoutMs = rawTimeout
+    ? Number(rawTimeout)
+    : TRY_ON_TIMEOUT_MS.fallback;
+
+  if (!AI_PROVIDERS.includes(provider))
+    problems.push('TRY_ON_PROVIDER is not a known provider');
+  if (isProduction && enabled && provider === SIMULATED_PROVIDER)
+    problems.push(
+      'FEATURE_TRY_ON cannot use the simulated provider in production',
+    );
+  if (model !== null && !MODEL_SLUG.test(model))
+    problems.push('TRY_ON_MODEL must be an OpenRouter slug, author/model');
+  if (
+    upstreamProvider !== null &&
+    !UPSTREAM_PROVIDER_SLUG.test(upstreamProvider)
+  )
+    problems.push(
+      'TRY_ON_UPSTREAM_PROVIDER must be an OpenRouter provider slug',
+    );
+  if (processors.some((name) => !PROCESSOR_NAME.test(name)))
+    problems.push('TRY_ON_PROCESSORS must list plain names, comma separated');
+  if (
+    rawRetention !== undefined &&
+    !(
+      Number.isInteger(retentionDays) &&
+      retentionDays >= 0 &&
+      retentionDays <= MAX_RETENTION_DAYS
+    )
+  )
+    problems.push('TRY_ON_RETENTION_DAYS must be a whole number of days');
+  if (
+    resolution !== null &&
+    !(TRY_ON_RESOLUTIONS as readonly string[]).includes(resolution)
+  )
+    problems.push(
+      `TRY_ON_RESOLUTION must be one of ${TRY_ON_RESOLUTIONS.join(', ')}`,
+    );
+  if (
+    quality !== null &&
+    !(TRY_ON_QUALITIES as readonly string[]).includes(quality)
+  )
+    problems.push(
+      `TRY_ON_QUALITY must be one of ${TRY_ON_QUALITIES.join(', ')}`,
+    );
+  if (
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < TRY_ON_TIMEOUT_MS.min ||
+    timeoutMs > TRY_ON_TIMEOUT_MS.max
+  )
+    problems.push(
+      `TRY_ON_TIMEOUT_MS must be between ${TRY_ON_TIMEOUT_MS.min} and ${TRY_ON_TIMEOUT_MS.max}`,
+    );
+
+  if (isReal) {
+    if (!read('OPENROUTER_API_KEY'))
+      problems.push('OPENROUTER_API_KEY is required by TRY_ON_PROVIDER');
+    if (model === null)
+      problems.push('TRY_ON_MODEL is required by TRY_ON_PROVIDER');
+    if (upstreamProvider === null)
+      problems.push('TRY_ON_UPSTREAM_PROVIDER is required by TRY_ON_PROVIDER');
+    if (rawRetention === undefined)
+      problems.push('TRY_ON_RETENTION_DAYS is required by TRY_ON_PROVIDER');
+    else if (retentionDays === 0 && !zeroDataRetention)
+      problems.push('TRY_ON_RETENTION_DAYS of 0 requires TRY_ON_ZDR=true');
+    if (processors[0] !== OPENROUTER_PROCESSOR || processors.length < 2)
+      problems.push(
+        'TRY_ON_PROCESSORS must name OpenRouter first and then the final provider',
+      );
+  }
+
+  return {
+    enabled,
+    provider,
+    model,
+    upstreamProvider,
+    zeroDataRetention,
+    resolution,
+    quality,
+    // The simulation sends nothing, so it has nobody to name.
+    route: isReal
+      ? { simulated: false, processors, retentionDays }
+      : { simulated: true, processors: [], retentionDays: 0 },
+    timeoutMs,
+    dailyLimit: readCount(env, 'TRY_ON_DAILY_LIMIT', 10, problems),
+    monthlyLimit: readCount(env, 'TRY_ON_MONTHLY_LIMIT', 40, problems),
+    // Unmeasured. Covers ~10,000 output image tokens at 30 USD per million.
+    reserveMicroUsd: readCount(
+      env,
+      'TRY_ON_RESERVE_MICROUSD',
+      300_000,
+      problems,
+    ),
+    budget: {
+      dailyMicroUsd: readCount(
+        env,
+        'TRY_ON_BUDGET_DAILY_MICROUSD',
+        1_500_000,
+        problems,
+      ),
+      monthlyMicroUsd: readCount(
+        env,
+        'TRY_ON_BUDGET_MONTHLY_MICROUSD',
+        6_000_000,
+        problems,
+      ),
+    },
   };
 }

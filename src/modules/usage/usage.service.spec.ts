@@ -23,6 +23,12 @@ const ai = {
       reserveMicroUsd: 17_000,
     },
   },
+  tryOn: {
+    dailyLimit: 10,
+    monthlyLimit: 40,
+    reserveMicroUsd: 300_000,
+    budget: { dailyMicroUsd: 1_500_000, monthlyMicroUsd: 6_000_000 },
+  },
 } as unknown as AiConfig;
 
 describe('usage periods', () => {
@@ -70,6 +76,34 @@ describe('usage periods', () => {
     ).toEqual([
       ['day:2026-11-11', 2_000_000],
       ['month:2026-11', 20_000_000],
+    ]);
+  });
+
+  it('caps the fitting room twice: by the overall budget and by its own', () => {
+    expect(
+      spendPeriods(ai, now, 'try-on').map((period) => [
+        period.period,
+        period.capMicroUsd,
+      ]),
+    ).toEqual([
+      ['day:2026-11-11', 2_000_000],
+      ['month:2026-11', 20_000_000],
+      ['try-on:day:2026-11-11', 1_500_000],
+      ['try-on:month:2026-11', 6_000_000],
+    ]);
+  });
+
+  it('counts the fitting room with its own quota, inside the shared rate', () => {
+    expect(
+      usageWindows('try-on', ai, now).map((window) => [
+        window.function,
+        window.kind,
+        window.limit,
+      ]),
+    ).toEqual([
+      ['all', 'minute', 6],
+      ['try-on', 'day', 10],
+      ['try-on', 'month', 40],
     ]);
   });
 });

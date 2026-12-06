@@ -1,10 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AiConfig, AppConfig } from '../../config/configuration';
-import type { AiFunction } from '../../shared/ai/ai-function';
+import type { MeteredFunction } from '../../shared/ai/ai-function';
 import { AppException } from '../../shared/errors/app.exception';
 import { SafeLogger } from '../../shared/logging/safe-logger';
 import {
+  meteringOf,
   spendPeriods,
   usageWindows,
   type SpendPeriod,
@@ -62,15 +63,15 @@ export class UsageService {
    */
   async reserve(
     userId: string,
-    fn: AiFunction,
+    fn: MeteredFunction,
     now: Date,
   ): Promise<Reservation> {
     const ai = this.ai();
     const reservation: Reservation = {
       userId,
       windows: usageWindows(fn, ai, now),
-      spend: spendPeriods(ai, now),
-      reservedMicroUsd: ai.functions[fn].reserveMicroUsd,
+      spend: spendPeriods(ai, now, fn),
+      reservedMicroUsd: meteringOf(fn, ai).reserveMicroUsd,
     };
     const refusal = await this.usage.reserve(
       userId,
@@ -100,16 +101,16 @@ export class UsageService {
   }
 
   /** Whether one more call of this function still fits in the budget. */
-  async hasBudgetFor(fn: AiFunction, now: Date): Promise<boolean> {
+  async hasBudgetFor(fn: MeteredFunction, now: Date): Promise<boolean> {
     const ai = this.ai();
-    const periods = spendPeriods(ai, now);
+    const periods = spendPeriods(ai, now, fn);
     const committed = await this.usage.readCommittedSpend(
       periods.map((period) => period.period),
     );
     return periods.every(
       (period) =>
         (committed.get(period.period) ?? 0) +
-          ai.functions[fn].reserveMicroUsd <=
+          meteringOf(fn, ai).reserveMicroUsd <=
         period.capMicroUsd,
     );
   }
