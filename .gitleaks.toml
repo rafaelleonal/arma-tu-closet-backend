@@ -2,9 +2,14 @@
 [extend]
 useDefault = true
 
-# Las pruebas usan Idempotency-Key fijas, como 'tryon-Ab3dEf6hIj9kLm2n'. No son
-# secretos: el cliente las inventa para no cobrar dos veces la misma imagen.
-# La regla genérica las confunde con una clave de API por el nombre `key`.
+# Valores falsos de las pruebas que la regla genérica confunde con claves de API
+# por el nombre de su variable. Ninguno es un secreto:
+# - Idempotency-Key fijas: el cliente las inventa para no cobrar dos veces.
+# - Claves «canary»: la prueba comprueba que nunca aparecen en los registros.
 [allowlist]
-description = "Idempotency-Key de prueba del probador"
-regexes = ['''^tryon-[A-Za-z0-9]{16}$''']
+description = "Valores falsos de las pruebas"
+regexes = [
+  '''^tryon-[A-Za-z0-9]{16}$''',
+  '''^0f8fad5b-d9cb-469f-a165-70867728950e$''',
+  '''^sk-(or-)?canary-4f1d$''',
+]
