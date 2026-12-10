@@ -251,7 +251,9 @@ Descritas en [`.env.example`](.env.example). `DATABASE_URL` nunca puede usar el 
 
 ## Despliegue
 
-Sin hacer. El [Dockerfile](Dockerfile) produce dos imágenes: `runner`, la API, y `migrator`, que ejecuta `prisma migrate deploy` como paso previo. La API nunca migra al arrancar.
+El [Dockerfile](Dockerfile) produce dos imágenes: `runner`, la API, y `migrator`, que ejecuta `prisma migrate deploy` como paso previo. La API nunca migra al arrancar.
+
+Staging (Supabase y Cloud Run, solo cuentas) está preparado y sin ejecutar: los pasos de una sola vez y el flujo [`deploy-staging.yml`](.github/workflows/deploy-staging.yml) están en [docs/staging.md](docs/staging.md). Producción, sin hacer.
 
 ## Pendiente
 

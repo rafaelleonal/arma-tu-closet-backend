@@ -1,0 +1,119 @@
+name: Deploy staging
+
+# Despliega cada commit de main que pasó el CI, o el que se elija a mano.
+# Primero migra; si la migración falla, la API no se actualiza.
+# Configuración y pasos previos: docs/staging.md.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Workload Identity Federation: Google acepta el token de GitHub, sin llaves.
+  id-token: write
+
+# Un despliegue a la vez, y sin cancelar uno a medias.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Hasta que exista el proyecto de Google Cloud, un push no despliega nada;
+    # a mano, falla y dice qué variable falta.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       vars.GCP_PROJECT_ID != '')
+    runs-on: ubuntu-latest
+    env:
+      REGION: ${{ vars.GCP_REGION }}
+      IMAGES: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/tenue
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      SERVICE: tenue-api-staging
+      MIGRATION_JOB: tenue-migrate-staging
+    steps:
+      - name: Repository variables are set
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          GCP_DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
+          GCP_RUNTIME_SA: ${{ vars.GCP_RUNTIME_SA }}
+          GCP_SCHEDULER_SA: ${{ vars.GCP_SCHEDULER_SA }}
+          STAGING_SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+        run: |
+          missing=0
+          for name in GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOY_SA \
+                      GCP_RUNTIME_SA GCP_SCHEDULER_SA STAGING_SUPABASE_URL; do
+            if [ -z "${!name}" ]; then echo "::error::Falta la variable $name"; missing=1; fi
+          done
+          exit $missing
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SHA }}
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push both images
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build --target runner -t "$IMAGES/api:$SHA" .
+          docker build --target migrator -t "$IMAGES/migrator:$SHA" .
+          docker push "$IMAGES/api:$SHA"
+          docker push "$IMAGES/migrator:$SHA"
+
+      # Las migraciones son un paso previo, nunca del arranque de la API.
+      - name: Migrate
+        run: |
+          gcloud run jobs deploy "$MIGRATION_JOB" \
+            --region "$REGION" \
+            --image "$IMAGES/migrator:$SHA" \
+            --service-account "${{ vars.GCP_RUNTIME_SA }}" \
+            --set-secrets DIRECT_URL=tenue-staging-direct-url:latest \
+            --max-retries 0 \
+            --task-timeout 300s \
+            --quiet
+          gcloud run jobs execute "$MIGRATION_JOB" --region "$REGION" --wait
+
+      - name: Deploy the API
+        run: |
+          cp deploy/staging.env.yaml env.yaml
+          {
+            echo "APP_VERSION: '${SHA:0:12}'"
+            echo "SUPABASE_URL: '${{ vars.STAGING_SUPABASE_URL }}'"
+            echo "TASKS_SERVICE_ACCOUNT_EMAIL: '${{ vars.GCP_SCHEDULER_SA }}'"
+          } >> env.yaml
+          # Pública en la red: la API exige la sesión de Supabase en cada ruta
+          # privada, y las tareas, el token OIDC de Cloud Scheduler.
+          gcloud run deploy "$SERVICE" \
+            --region "$REGION" \
+            --image "$IMAGES/api:$SHA" \
+            --service-account "${{ vars.GCP_RUNTIME_SA }}" \
+            --allow-unauthenticated \
+            --env-vars-file env.yaml \
+            --set-secrets DATABASE_URL=tenue-staging-database-url:latest,SUPABASE_SECRET_KEY=tenue-staging-supabase-secret-key:latest \
+            --min-instances 0 \
+            --max-instances 2 \
+            --cpu 1 \
+            --memory 512Mi \
+            --concurrency 20 \
+            --timeout 60s \
+            --quiet
+
+      - name: Health check
+        run: |
+          url=$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')
+          curl --fail --silent --show-error --max-time 30 "$url/api/health"
+          echo
+          curl --fail --silent --show-error --max-time 30 "$url/api/status"
