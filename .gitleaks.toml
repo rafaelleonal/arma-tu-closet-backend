@@ -1,0 +1,10 @@
+# Reglas de gitleaks para este repositorio: las de siempre, más una excepción.
+[extend]
+useDefault = true
+
+# Las pruebas usan Idempotency-Key fijas, como 'tryon-Ab3dEf6hIj9kLm2n'. No son
+# secretos: el cliente las inventa para no cobrar dos veces la misma imagen.
+# La regla genérica las confunde con una clave de API por el nombre `key`.
+[allowlist]
+description = "Idempotency-Key de prueba del probador"
+regexes = ['''^tryon-[A-Za-z0-9]{16}$''']

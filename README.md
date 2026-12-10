@@ -57,7 +57,7 @@ Sin un proyecto de Supabase, `/api/status` y `/api/health` responden y las rutas
 | `pnpm build` | Genera el cliente de Prisma y compila. |
 | `pnpm openapi` | Regenera [`openapi.json`](openapi.json), el contrato para la app. |
 
-El CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) ejecuta todo lo anterior y la construcción de las dos imágenes. El escaneo de secretos ([`secrets.yml`](.github/workflows/secrets.yml)) revisa cada push y PR, y el historial completo cada lunes o al lanzarlo a mano.
+El CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) ejecuta todo lo anterior y la construcción de las dos imágenes. El escaneo de secretos ([`secrets.yml`](.github/workflows/secrets.yml)) revisa cada push y PR, y el historial completo cada lunes o al lanzarlo a mano. Usa las reglas por defecto de gitleaks; [`.gitleaks.toml`](.gitleaks.toml) solo exceptúa las `Idempotency-Key` fijas de las pruebas.
 
 ## Rutas
 
