@@ -17,6 +17,8 @@ NestJS 11, Prisma 7 y Postgres. Monolito modular, pensado para un contenedor en 
 | 4. Proveedor real en staging | Adaptador de OpenRouter escrito y probado con transporte simulado. Falta staging, la clave y la primera llamada real. |
 | Probador ([entrega 3 de su plan](../arma-tu-outift/docs/plan-probador.md)) | 6/12/2026. Hecho en local, con proveedor simulado: `POST /api/try-ons`, interruptor propio, saneado de fotos, cuota, tope e idempotencia. Ninguna llamada real; falta elegir modelo y verificar la ruta. Ver [Probador](#probador). |
 
+El 17/12/2026 se amplió la instrucción del probador para cambiar la prenda visible de cualquier categoría, conservando el resto de la ropa. La foto base puede ser un resultado anterior elegido explícitamente en la app. No cambian el cuerpo del endpoint, los destinatarios, los límites ni la retención. Esto requiere reiniciar o desplegar esta versión del API junto con la app; la calidad por categoría sigue pendiente de pruebas reales.
+
 ## Arranque local
 
 Requiere Node 24, pnpm 10 y Docker.
