@@ -575,6 +575,10 @@ describe('AI endpoints', () => {
       await t.owner.query(
         "UPDATE ai_usage SET expires_at = now() - interval '1 minute'",
       );
+      // The app runs on a fixed clock; the purge reads the real one.
+      await t.owner.query(
+        "UPDATE ai_spend SET expires_at = now() + interval '1 day'",
+      );
 
       await t
         .api()

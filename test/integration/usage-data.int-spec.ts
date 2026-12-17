@@ -660,6 +660,9 @@ describe('AI limits and permissions, with the runtime role on a real database', 
         "UPDATE ai_usage SET expires_at = now() + interval '1 day' WHERE period NOT LIKE 'minute:%'",
       );
       await owner.query(
+        "UPDATE ai_spend SET expires_at = now() + interval '1 day'",
+      );
+      await owner.query(
         "UPDATE ai_usage SET expires_at = now() - interval '1 minute' WHERE period LIKE 'minute:%'",
       );
 
