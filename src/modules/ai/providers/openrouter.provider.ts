@@ -79,7 +79,8 @@ export class OpenRouterClient {
   ) {}
 
   async complete(
-    settings: Pick<AiFunctionConfig, 'model' | 'reasoningEffort'>,
+    settings: Pick<AiFunctionConfig, 'model' | 'reasoningEffort'> &
+      Partial<Pick<AiFunctionConfig, 'zeroDataRetention'>>,
     messages: ChatMessage[],
     schema: { name: string; schema: Record<string, unknown> },
     signal: AbortSignal,
@@ -91,7 +92,11 @@ export class OpenRouterClient {
         type: 'json_schema',
         json_schema: { name: schema.name, strict: true, schema: schema.schema },
       },
-      provider: { require_parameters: true, data_collection: 'deny' },
+      provider: {
+        require_parameters: true,
+        data_collection: 'deny',
+        ...(settings.zeroDataRetention ? { zdr: true } : {}),
+      },
       ...(settings.reasoningEffort === 'default'
         ? {}
         : { reasoning: { effort: settings.reasoningEffort, exclude: true } }),

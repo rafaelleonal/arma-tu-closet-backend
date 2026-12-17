@@ -25,6 +25,8 @@ export interface AiFunctionConfig {
   recipient: string;
   /** `default` sends nothing and leaves the model's own setting. */
   reasoningEffort: ReasoningEffort;
+  /** Only endpoints that keep nothing after answering (`provider.zdr`). */
+  zeroDataRetention: boolean;
   dailyLimit: number;
   monthlyLimit: number;
   /**
@@ -362,6 +364,7 @@ function readAiFunction(
         ? `${OPENROUTER_PROVIDER}:${model.split('/')[0]}`
         : provider,
     reasoningEffort,
+    zeroDataRetention: readFlag(env, `${prefix}_ZDR`, problems),
     dailyLimit: readCount(
       env,
       `${prefix}_DAILY_LIMIT`,

@@ -51,7 +51,8 @@ const outfits: OutfitChoiceRequest = {
   ],
 };
 
-type Settings = Pick<AiFunctionConfig, 'model' | 'reasoningEffort'>;
+type Settings = Pick<AiFunctionConfig, 'model' | 'reasoningEffort'> &
+  Partial<Pick<AiFunctionConfig, 'zeroDataRetention'>>;
 const garmentSettings: Settings = {
   model: 'openai/gpt-6-luna',
   reasoningEffort: 'none',
@@ -130,6 +131,21 @@ describe('OpenRouter providers', () => {
         json_schema: { name: 'outfit_choice', strict: true },
       });
       expect(sent[0].body.max_completion_tokens).toBe(1_024);
+    });
+
+    it('asks only for endpoints that keep nothing when the function requires it', async () => {
+      const { outfit, sent } = providers(() => completion('{"index":1}'));
+
+      await outfit({ ...outfitSettings, zeroDataRetention: true }).choose(
+        outfits,
+        signal(),
+      );
+
+      expect(sent[0].body.provider).toEqual({
+        require_parameters: true,
+        data_collection: 'deny',
+        zdr: true,
+      });
     });
 
     it('sends the configured reasoning effort, hidden from the answer', async () => {

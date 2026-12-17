@@ -141,6 +141,7 @@ Los modelos pasan por [OpenRouter](https://openrouter.ai), así que se cambian p
 | `AI_OUTFIT_MODEL` | `anthropic/claude-opus-5.5` | Cualquier modelo de OpenRouter con salida estructurada. |
 | `AI_*_REASONING_EFFORT` | `low` | `default` no lo envía: hace falta con un modelo sin razonamiento. Opus 5.5 no acepta `none`. |
 | `AI_*_RESERVE_MICROUSD` | `40000` y `34000` | Lo que se aparta del presupuesto antes de cada llamada. Debe cubrir la llamada más cara del modelo elegido: bájala al pasar a un modelo más barato. |
+| `AI_*_ZDR` | `false` | `true` pide solo endpoints que no conservan nada después de responder. |
 | `OPENROUTER_API_KEY` | | Obligatoria con `openrouter`. |
 
 Cada petición lleva `provider.require_parameters: true`, para fallar en lugar de ignorar el esquema de respuesta, y `data_collection: "deny"`, para excluir a los proveedores que guardan o entrenan con los datos. La respuesta se valida igual con cualquier modelo.
