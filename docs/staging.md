@@ -1,6 +1,6 @@
 # Staging
 
-Primer entorno público de la API, para probar cuentas con Apple desde un iPhone. Etapa 1 del camino a staging: solo cuentas, sin IA ni probador. Sigue el [plan del backend](../../arma-tu-outift/docs/backend-publico.md) y su [ADR-011](../../arma-tu-outift/docs/adr/0011-backend-publico-con-cuentas-opcionales.md).
+Primer entorno público de la API, para probar desde un iPhone las cuentas con Apple y el probador con fotos propias. Sigue el [plan del backend](../../arma-tu-outift/docs/backend-publico.md) y su [ADR-011](../../arma-tu-outift/docs/adr/0011-backend-publico-con-cuentas-opcionales.md).
 
 | Pieza | Dónde | Nombre |
 |---|---|---|
@@ -12,7 +12,7 @@ Primer entorno público de la API, para probar cuentas con Apple desde un iPhone
 | Tareas | Cloud Scheduler | `tenue-account-deletions`, `tenue-usage-cleanup` |
 | Despliegue | GitHub Actions | [`deploy-staging.yml`](../.github/workflows/deploy-staging.yml) |
 
-Staging corre con `NODE_ENV=production`: la misma imagen y las mismas comprobaciones que tendrá producción. Por eso la IA y el probador quedan apagados ([`staging.env.yaml`](../deploy/staging.env.yaml)): en ese modo ninguna función se enciende con el proveedor simulado. Llegan en la etapa 2, con un proveedor real.
+Staging corre con `NODE_ENV=production`: la misma imagen y las mismas comprobaciones que tendrá producción. En ese modo ninguna función se enciende con el proveedor simulado: el [probador](#probador) usa la ruta real de [`staging.env.yaml`](../deploy/staging.env.yaml) y la IA de prendas y conjuntos sigue apagada.
 
 ## 1. Supabase
 
@@ -36,10 +36,16 @@ Lo crea el titular con su cuenta.
    | `DATABASE_URL` | Transaction pooler | `outfit_app.<ref>` | 6543 |
    | `DIRECT_URL` | Session pooler | `postgres.<ref>` | 5432 |
 
+   Las dos cadenas deben pedir cifrado: añade `?uselibpqcompat=true&sslmode=require` a `DATABASE_URL` y `?sslmode=require` a `DIRECT_URL`. Sin eso, la API se conecta sin TLS. Así se cifra, pero no se comprueba el certificado, que firma la CA propia de Supabase.
+
    `<ref>` es el identificador del proyecto. La API rechaza arrancar si `DATABASE_URL` usa `postgres`.
 6. **Llave secreta**, en *Project Settings → API Keys*: la *secret key*. Solo sirve para borrar la identidad al eliminar una cuenta.
 
-## 2. Google Cloud
+## 2. OpenRouter
+
+Una clave solo para staging, con límite de gasto en la propia clave (por ejemplo, 10 USD). En los ajustes de privacidad de la cuenta, *Safety Retention* de Google debe estar permitido: con *ZDR only*, la ruta de Vertex deja de estar disponible.
+
+## 3. Google Cloud
 
 Una vez, con `gcloud` instalado y la sesión iniciada (`gcloud auth login`). El proyecto necesita facturación; el costo esperado de staging se explica [al final](#costo).
 
@@ -74,7 +80,7 @@ SCHEDULER_SA=tenue-scheduler@$PROJECT.iam.gserviceaccount.com
 Secretos. Cada valor se escribe en la terminal y no queda en el historial ni en archivos:
 
 ```bash
-for name in database-url direct-url supabase-secret-key; do
+for name in database-url direct-url supabase-secret-key openrouter-api-key; do
   read -rs "value?tenue-staging-$name: " && echo
   printf %s "$value" | gcloud secrets create "tenue-staging-$name" --data-file=-
   gcloud secrets add-iam-policy-binding "tenue-staging-$name" \
@@ -110,7 +116,7 @@ gcloud iam service-accounts add-iam-policy-binding "$DEPLOY_SA" \
   --member="principalSet://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$REPO"
 ```
 
-## 3. Variables del repositorio
+## 4. Variables del repositorio
 
 En GitHub, *Settings → Secrets and variables → Actions → Variables*. Ninguna es secreta: los secretos viven en Secret Manager.
 
@@ -126,19 +132,19 @@ En GitHub, *Settings → Secrets and variables → Actions → Variables*. Ningu
 
 Con `gh`: `gh variable set GCP_REGION --body us-east4 -R "$REPO"`, y así cada una.
 
-## 4. Despliegue
+## 5. Despliegue
 
 [`deploy-staging.yml`](../.github/workflows/deploy-staging.yml) corre cuando el CI de un push a `main` termina bien, o a mano (`gh workflow run deploy-staging.yml -R "$REPO"`):
 
 1. Comprueba que las variables existan.
 2. Construye las dos imágenes del [Dockerfile](../Dockerfile), que repiten lint y pruebas unitarias, y las publica con el commit como etiqueta.
 3. Ejecuta las migraciones como Cloud Run Job, con `DIRECT_URL`. Si fallan, se detiene: la API sigue en la versión anterior.
-4. Despliega la API con [`staging.env.yaml`](../deploy/staging.env.yaml), las variables del repositorio y los secretos. Escala a cero, hasta dos instancias.
+4. Despliega la API con [`staging.env.yaml`](../deploy/staging.env.yaml), las variables del repositorio y los secretos. Escala a cero, hasta dos instancias, y cada petición tiene 180 s: el probador puede esperar 120 s a la imagen.
 5. Consulta `/api/health` y `/api/status`.
 
 El servicio es público en la red: las rutas privadas exigen la sesión de Supabase y las tareas, el token de Cloud Scheduler.
 
-## 5. Tareas programadas
+## 6. Tareas programadas
 
 Después del primer despliegue, con la URL del servicio:
 
@@ -156,7 +162,7 @@ gcloud scheduler jobs create http tenue-usage-cleanup --location="$REGION" \
 
 La audiencia es un nombre fijo, el mismo de `TASKS_OIDC_AUDIENCE`. La API solo acepta el token si lo firmó Google para esa audiencia y a nombre de `tenue-scheduler`. Para probar una: `gcloud scheduler jobs run tenue-usage-cleanup --location="$REGION"`.
 
-## 6. La app
+## 7. La app
 
 La app lee tres variables al construir el bundle. Con una build de desarrollo y Metro, van en el `.env` de la app (ignorado por git):
 
@@ -168,25 +174,40 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key>
 
 Una build sin Metro (`preview`, `testflight`) las toma de su perfil en `eas.json` o de las variables de EAS, y necesita una build nueva. La clave publicable identifica el proyecto y no concede nada: no es un secreto.
 
-## 7. Cómo saber que funciona
+## 8. Cómo saber que funciona
 
 En un iPhone con la build de desarrollo:
 
-- [ ] `/api/health` y `/api/status` responden; `status` muestra las tres funciones apagadas.
+- [ ] `/api/health` y `/api/status` responden; `status` muestra el probador encendido, sin simulación, con `OpenRouter` y `Google Vertex AI` y 90 días; las otras dos funciones, apagadas.
+- [ ] `scripts/check-testflight.mjs`, en el repositorio de la app, termina sin errores con la URL del servicio.
 - [ ] Iniciar sesión con Apple crea la persona en Supabase y `GET /api/me` responde.
 - [ ] Una petición sin sesión a `/api/me` responde 401.
+- [ ] Con una foto propia y una chamarra, la confirmación nombra a los dos destinatarios y los 90 días, y la imagen llega.
+- [ ] Cancelar un envío deja la app lista para otro, y el gasto registrado cuadra con el panel de OpenRouter.
 - [ ] Eliminar la cuenta responde `deleted`; la identidad desaparece de Supabase y la sesión anterior ya no sirve.
 - [ ] `gcloud scheduler jobs run` en ambas tareas responde 200, y una llamada sin token, 403.
 - [ ] Los registros de Cloud Run solo traen los campos de `SafeLogger`: ni tokens, ni correos, ni cuerpos.
 
+## Probador
+
+La ruta está fijada en [`staging.env.yaml`](../deploy/staging.env.yaml): `google/gemini-nano-banana-3` por `google-vertex/global`, sin alternativas, a 1K, con `data_collection: deny` y `zdr: true`.
+
+- **Retención.** Se declaran 90 días. Desde el 18/10/2026 Google exige *Safety Retention* en sus modelos servidos por Vertex: por defecto no conserva las peticiones, pero puede guardar hasta 90 días las que marquen sus filtros de seguridad. `zdr: true` no quita esa excepción ([OpenRouter](https://openrouter.ai/docs/guides/features/zdr), [Google](https://docs.cloud.google.com/gemini/platform/models/safety/abuse-monitoring), consultados el 17/12/2026). Ninguna de las dos páginas menciona las imágenes de forma expresa; aquí se tratan como parte de la petición. OpenRouter describe además una excepción legal por material de abuso infantil, sin plazo.
+- **Límites.** Los valores por defecto del [README](../README.md): 10 imágenes al día y 40 al mes por persona, y un tope común de 1.5 USD al día y 6 USD al mes.
+- **Si cambia la ruta**, cambian también los destinatarios y los días que se declaran, y la comprobación de la app. Revisa las dos fuentes antes de tocarla.
+- **Apagarlo.** `FEATURE_TRY_ON: 'false'` y un despliegue.
+
 ## Costo
 
-Casi cero mientras se usa poco: Cloud Run escala a cero y tiene un nivel gratuito, Supabase es gratis, y Secret Manager, Scheduler y Artifact Registry cuestan centavos al mes. El proyecto gratuito de Supabase se pausa tras una semana sin uso; se reactiva desde su panel. Conviene una alerta de presupuesto en Google Cloud (por ejemplo, 5 USD al mes).
+Casi cero mientras se usa poco: Cloud Run escala a cero y tiene un nivel gratuito, Supabase es gratis, y Secret Manager, Scheduler y Artifact Registry cuestan centavos al mes. El proyecto gratuito de Supabase se pausa tras una semana sin uso; se reactiva desde su panel. El probador se paga aparte, en OpenRouter: la única imagen medida costó 0.046 USD (16/12/2026). Conviene una alerta de presupuesto en Google Cloud (por ejemplo, 5 USD al mes).
 
 ## Pendiente y sin verificar
 
+- Una imagen del probador con esta API desplegada. La única llamada real se hizo desde una herramienta local, con una persona sintética.
+- La memoria de 512 MiB con varios envíos del probador a la vez.
 - Revocar el token de Sign in with Apple al eliminar la cuenta. Requisito antes de dar cuentas a otras personas; necesita una llave `.p8` de Apple Developer.
 - Todo lo de esta guía está sin ejecutar: el flujo de despliegue no ha corrido, y ninguna migración se ha aplicado en un Postgres de Supabase.
+- Comprobar el certificado del pooler con la CA de Supabase incluida en la imagen. Antes de producción.
 - Que el pooler de transacciones acepte al rol `outfit_app` y que Prisma funcione sobre él, incluido el certificado TLS del pooler.
 - Que la API de administración de Supabase acepte la *secret key* nueva (`sb_secret_…`) tal como la envía [`supabase-identity-admin.ts`](../src/modules/users/supabase-identity-admin.ts).
 - El claim `amr` de un token real, que decide si la sesión es reciente para eliminar la cuenta.

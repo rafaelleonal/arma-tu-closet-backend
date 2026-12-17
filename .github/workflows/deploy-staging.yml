@@ -96,19 +96,21 @@ jobs:
           } >> env.yaml
           # Pública en la red: la API exige la sesión de Supabase en cada ruta
           # privada, y las tareas, el token OIDC de Cloud Scheduler.
+          # El tiempo límite deja al probador sus 120 s (TRY_ON_TIMEOUT_MS) más
+          # el saneado y el ajuste del gasto. La app espera 150 s.
           gcloud run deploy "$SERVICE" \
             --region "$REGION" \
             --image "$IMAGES/api:$SHA" \
             --service-account "${{ vars.GCP_RUNTIME_SA }}" \
             --allow-unauthenticated \
             --env-vars-file env.yaml \
-            --set-secrets DATABASE_URL=tenue-staging-database-url:latest,SUPABASE_SECRET_KEY=tenue-staging-supabase-secret-key:latest \
+            --set-secrets DATABASE_URL=tenue-staging-database-url:latest,SUPABASE_SECRET_KEY=tenue-staging-supabase-secret-key:latest,OPENROUTER_API_KEY=tenue-staging-openrouter-api-key:latest \
             --min-instances 0 \
             --max-instances 2 \
             --cpu 1 \
             --memory 512Mi \
             --concurrency 20 \
-            --timeout 60s \
+            --timeout 180s \
             --quiet
 
       - name: Health check
