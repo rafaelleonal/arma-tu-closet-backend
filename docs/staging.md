@@ -212,3 +212,14 @@ Casi cero mientras se usa poco: Cloud Run escala a cero y tiene un nivel gratuit
 - Que la API de administración de Supabase acepte la *secret key* nueva (`sb_secret_…`) tal como la envía [`supabase-identity-admin.ts`](../src/modules/users/supabase-identity-admin.ts).
 - El claim `amr` de un token real, que decide si la sesión es reciente para eliminar la cuenta.
 - La imagen en x64, que es lo que usa Cloud Run, y el arranque en frío.
+
+## Cuota personal del probador en la beta
+
+La cuota predeterminada sigue en diez. La operación manual `enable_beta_fittings` en
+`Deploy staging` desde `main` ejecuta `prisma/enable-beta-fittings.sql` con el rol
+de migraciones. Exige una sola cuenta con actividad de probador en los contadores
+conservados, uso vigente, cuenta previa al corte de la beta y sin baja. Ante
+ambigüedad falla sin cambios. No lee ni imprime fotos o identificadores en el flujo.
+No se ejecuta en despliegues automáticos. Para revocarla, el administrador devuelve
+`users.try_on_daily_limit` a NULL para esa cuenta. Solo cambia el máximo diario
+UTC del probador, sin reiniciar contadores, topes mensuales ni presupuestos.

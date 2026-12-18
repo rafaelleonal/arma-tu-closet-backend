@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AiConfig } from '../../src/config/configuration';
@@ -118,6 +119,76 @@ describe('AI limits and permissions, with the runtime role on a real database', 
   afterAll(async () => {
     await prisma.$disconnect();
     await owner.end();
+  });
+
+  describe('Staging fitting allowance', () => {
+    const grant = readFileSync('prisma/enable-beta-fittings.sql', 'utf8');
+    const attempt = (id: string, time: Date = now) =>
+      usage.reserve(
+        id,
+        usageWindows('try-on', policy({ dailyLimit: 10 }), time),
+        [],
+        0,
+      );
+    const trial = async () => {
+      const id = await newUser();
+      await owner.query(
+        "UPDATE users SET created_at = '2026-12-01' WHERE id = $1",
+        [id],
+      );
+      await owner.query(
+        "INSERT INTO ai_usage (user_id,function,period,used,expires_at) VALUES ($1,'try-on','earlier',1,now()+interval '1 day')",
+        [id],
+      );
+      return id;
+    };
+    it('fails closed on zero or several accounts with trial activity', async () => {
+      await expect(owner.query(grant)).rejects.toThrow();
+      await trial();
+      await trial();
+      await expect(owner.query(grant)).rejects.toThrow();
+      expect(
+        (
+          await owner.query(
+            'SELECT id FROM users WHERE try_on_daily_limit IS NOT NULL',
+          )
+        ).rows,
+      ).toEqual([]);
+    });
+    it('applies only to the sole tester and only to the daily fitting window', async () => {
+      const tester = await trial();
+      await owner.query(grant);
+      await owner.query(grant);
+      const other = await newUser();
+      await expect(
+        prisma.$executeRaw`UPDATE users SET try_on_daily_limit=20`,
+      ).rejects.toThrow();
+      for (const [id, total] of [
+        [tester, 20],
+        [other, 10],
+      ] as const) {
+        const outcomes = await Promise.all(
+          Array.from({ length: 23 }, () => attempt(id)),
+        );
+        expect(outcomes.filter((value) => value === null)).toHaveLength(total);
+      }
+      const ai = policy({ dailyLimit: 1 });
+      expect(await reserveOutfit(tester, ai)).toBeNull();
+      expect(await reserveOutfit(tester, ai)).toMatchObject({
+        kind: 'usage',
+        window: { kind: 'day' },
+      });
+      const windows = usageWindows(
+        'try-on',
+        ai,
+        new Date(now.getTime() + 86400000),
+      );
+      windows[2].limit = 20;
+      expect(await usage.reserve(tester, windows, [], 0)).toMatchObject({
+        kind: 'usage',
+        window: { kind: 'month' },
+      });
+    });
   });
 
   describe('UsageRepository.reserve', () => {

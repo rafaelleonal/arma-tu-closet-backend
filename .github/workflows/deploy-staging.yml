@@ -9,6 +9,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      enable_beta_fittings:
+        description: Assign the sole existing fitting tester 20 daily tries
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,10 +86,17 @@ jobs:
             --image "$IMAGES/migrator:$SHA" \
             --service-account "${{ vars.GCP_RUNTIME_SA }}" \
             --set-secrets DIRECT_URL=tenue-staging-direct-url:latest \
+            --command=pnpm --args=exec,prisma,migrate,deploy \
             --max-retries 0 \
             --task-timeout 300s \
             --quiet
           gcloud run jobs execute "$MIGRATION_JOB" --region "$REGION" --wait
+
+      - name: Confirm a single existing tester and apply the daily fitting allowance
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.enable_beta_fittings
+        run: |
+          gcloud run jobs execute "$MIGRATION_JOB" --region "$REGION" --wait \
+            --args=exec,prisma,db,execute,--file,prisma/enable-beta-fittings.sql
 
       - name: Deploy the API
         run: |

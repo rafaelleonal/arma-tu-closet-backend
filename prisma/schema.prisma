@@ -13,6 +13,8 @@ model users {
   deletion_requested_at DateTime? @db.Timestamptz(6)
   identity_deleted_at   DateTime? @db.Timestamptz(6)
 
+  try_on_daily_limit    Int?
+
   @@index([deletion_requested_at], map: "idx_users_pending_deletion")
 }
 

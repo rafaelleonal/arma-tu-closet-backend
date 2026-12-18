@@ -38,7 +38,11 @@ export class UsageRepository {
                     ${window.expiresAt})
             ON CONFLICT (user_id, function, period) DO UPDATE
             SET reserved = ai_usage.reserved + 1
-            WHERE ai_usage.used + ai_usage.reserved < ${window.limit}::int
+            WHERE ai_usage.used + ai_usage.reserved < CASE
+              WHEN ${window.kind === 'day' && window.function === 'try-on'}::boolean
+              THEN COALESCE((SELECT try_on_daily_limit FROM users
+                WHERE id = ${userId}::uuid AND deletion_requested_at IS NULL), ${window.limit}::int)
+              ELSE ${window.limit}::int END
             RETURNING 1 AS taken`;
           if (taken.length === 0)
             throw new ReservationRefused({ kind: 'usage', window });
