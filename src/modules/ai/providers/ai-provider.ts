@@ -61,7 +61,7 @@ export interface OutfitChoiceProvider {
 export interface TryOnProvider {
   readonly id: string;
   generate(
-    photos: { person: CleanImage; garment: CleanImage },
+    photos: { person: CleanImage; garments: CleanImage[] },
     signal: AbortSignal,
   ): Promise<ProviderResult>;
 }

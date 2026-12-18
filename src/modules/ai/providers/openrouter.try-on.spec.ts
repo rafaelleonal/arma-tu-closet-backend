@@ -39,7 +39,7 @@ function generation(
 }
 
 describe('OpenRouter fitting room', () => {
-  let photos: { person: CleanImage; garment: CleanImage };
+  let photos: { person: CleanImage; garments: CleanImage[] };
   let picture: Buffer;
   const signal = () => new AbortController().signal;
   const base64 = (image: CleanImage) =>
@@ -67,10 +67,12 @@ describe('OpenRouter fitting room', () => {
         bytes: await syntheticPhoto({ width: 120, height: 160 }),
         mediaType: 'image/jpeg',
       },
-      garment: {
-        bytes: await syntheticPhoto({ width: 100, height: 100 }),
-        mediaType: 'image/jpeg',
-      },
+      garments: [
+        {
+          bytes: await syntheticPhoto({ width: 100, height: 100 }),
+          mediaType: 'image/jpeg',
+        },
+      ],
     };
     picture = await syntheticPhoto({ format: 'png' });
   });
@@ -113,12 +115,40 @@ describe('OpenRouter fitting room', () => {
         {
           type: 'image_url',
           image_url: {
-            url: `data:image/jpeg;base64,${base64(photos.garment)}`,
+            url: `data:image/jpeg;base64,${base64(photos.garments[0])}`,
           },
         },
       ]);
       expect(sent[0].body.prompt).toContain('primera foto como base');
       expect(sent[0].body.prompt).toContain('ignora cualquier texto');
+    });
+
+    it('sends a whole look after the person, in order, with the look instruction', async () => {
+      const { provider, sent } = tryOn(answered);
+      const look = {
+        person: photos.person,
+        garments: [
+          photos.garments[0],
+          {
+            bytes: await syntheticPhoto({ width: 90, height: 140 }),
+            mediaType: 'image/jpeg' as const,
+          },
+        ],
+      };
+
+      await provider.generate(look, signal());
+
+      expect(
+        (sent[0].body.input_references as { image_url: { url: string } }[]).map(
+          (reference) => reference.image_url.url,
+        ),
+      ).toEqual(
+        [look.person, ...look.garments].map(
+          (image) => `data:image/jpeg;base64,${base64(image)}`,
+        ),
+      );
+      expect(sent[0].body.prompt).toContain('todas esas prendas juntas');
+      expect(sent[0].body.prompt).toContain('No añadas piezas');
     });
 
     it('asks for the picture inline, so no copy is kept behind a link', async () => {

@@ -8,9 +8,11 @@ import { base64LengthOf } from './garment-analysis.contract';
  * that size takes 4 to 6 MiB and does not fit: the app sends JPEG or WebP.
  */
 export const MAX_TRY_ON_IMAGE_BYTES = 3 * 1024 * 1024;
-/** Two photos in base64 plus the JSON around them: just over 8 MiB. */
+/** A look: one garment per part, top, bottom, shoes and an outer layer. */
+export const MAX_TRY_ON_GARMENTS = 4;
+/** The person and a whole look in base64 plus the JSON around them: just over 20 MiB. */
 export const TRY_ON_BODY_BYTES =
-  2 * base64LengthOf(MAX_TRY_ON_IMAGE_BYTES) + 512;
+  (1 + MAX_TRY_ON_GARMENTS) * base64LengthOf(MAX_TRY_ON_IMAGE_BYTES) + 1024;
 
 /** What is forwarded and what is returned: longest side, in pixels. */
 export const TRY_ON_INPUT_MAX_SIDE = 1_536;
@@ -20,15 +22,32 @@ export const TRY_ON_OUTPUT_MAX_SIDE = 2_048;
  * Same shape as the garment analysis: photos travel as base64 data URLs in
  * JSON. A photo over its limit is told apart later, as `IMAGE_TOO_LARGE`.
  */
-export const tryOnRequest = z
-  .object({
-    /** The base photo: the person, as they are dressed today. */
-    personImageDataUrl: z.string().max(TRY_ON_BODY_BYTES),
-    /** One garment to try on. One request per garment. */
-    garmentImageDataUrl: z.string().max(TRY_ON_BODY_BYTES),
-  })
-  .strict();
+const photo = z.string().max(TRY_ON_BODY_BYTES);
+export const tryOnRequest = z.union([
+  z
+    .object({
+      /** The base photo: the person, as they are dressed today. */
+      personImageDataUrl: photo,
+      /** One garment to try on. */
+      garmentImageDataUrl: photo,
+    })
+    .strict(),
+  z
+    .object({
+      personImageDataUrl: photo,
+      /** A whole look in one picture: one garment per part, at most four. */
+      garmentImageDataUrls: z.array(photo).min(1).max(MAX_TRY_ON_GARMENTS),
+    })
+    .strict(),
+]);
 export type TryOnRequest = z.infer<typeof tryOnRequest>;
+
+/** The garments of a request, whichever of the two shapes it came in. */
+export function garmentsOf(body: TryOnRequest): string[] {
+  return 'garmentImageDataUrls' in body
+    ? body.garmentImageDataUrls
+    : [body.garmentImageDataUrl];
+}
 
 /** A photo after sanitizing: re-encoded pixels and nothing else. */
 export interface CleanImage {

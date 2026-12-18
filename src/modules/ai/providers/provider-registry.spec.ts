@@ -73,7 +73,7 @@ describe('provider registry', () => {
       expect(provider).toBeInstanceOf(SimulatedTryOnProvider);
       await expect(
         provider.generate(
-          { person, garment: person },
+          { person, garments: [person] },
           new AbortController().signal,
         ),
       ).resolves.toEqual({

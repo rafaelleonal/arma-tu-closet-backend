@@ -74,7 +74,7 @@ El CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) ejecuta todo lo a
 | `DELETE /api/consents/:function` | Sesión | Retira el permiso. |
 | `POST /api/garment-analysis` | Sesión, permiso e `Idempotency-Key` | Propone nombre, categoría y colores de una prenda. |
 | `POST /api/outfit-choice` | Sesión, permiso e `Idempotency-Key` | Elige uno de los conjuntos que el teléfono ya consideró válidos. |
-| `POST /api/try-ons` | Sesión e `Idempotency-Key` | Probador: una foto de la persona y la de una prenda; devuelve la imagen generada. Sin permiso guardado: la app confirma cada envío. |
+| `POST /api/try-ons` | Sesión e `Idempotency-Key` | Probador: una foto de la persona y la de una prenda, o un look de hasta cuatro (`garmentImageDataUrls`); devuelve una imagen generada. Sin permiso guardado: la app confirma cada envío. |
 | `POST /api/internal/tasks/account-deletions` | Cloud Scheduler | Reintenta eliminaciones y purga las marcas caducadas. |
 | `POST /api/internal/tasks/usage-cleanup` | Cloud Scheduler | Purga contadores y claves caducados. |
 
@@ -158,7 +158,7 @@ Excepción acotada de [ADR-014](../arma-tu-outift/docs/adr/0014-probador-con-fot
 
 ### Contrato
 
-`POST /api/try-ons`, con sesión y cabecera `Idempotency-Key` (16 a 128 caracteres de `A-Za-z0-9_-`; la app usa `tryon-` más 16). Una petición por prenda.
+`POST /api/try-ons`, con sesión y cabecera `Idempotency-Key` (16 a 128 caracteres de `A-Za-z0-9_-`; la app usa `tryon-` más 16). Una petición por imagen: una prenda (`garmentImageDataUrl`) o un look completo de hasta cuatro prendas, una por parte (`garmentImageDataUrls`), que se visten juntas. El cuerpo admite hasta 20 MiB.
 
 ```json
 { "personImageDataUrl": "data:image/jpeg;base64,…", "garmentImageDataUrl": "data:image/jpeg;base64,…" }

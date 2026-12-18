@@ -1,4 +1,5 @@
 import type { ConfigService } from '@nestjs/config';
+import type { TryOnRequest } from './contracts/try-on.contract';
 import { mock } from 'jest-mock-extended';
 import type { AppConfig, TryOnConfig } from '../../config/configuration';
 import { AppException } from '../../shared/errors/app.exception';
@@ -59,9 +60,11 @@ describe('TryOnService', () => {
   );
   const reservation = { reservedMicroUsd: RESERVE } as Reservation;
   let body: { personImageDataUrl: string; garmentImageDataUrl: string };
+
   let picture: Buffer;
 
-  const generate = (sent = body) => service.generate(user, key, sent, now);
+  const generate = (sent: TryOnRequest = body) =>
+    service.generate(user, key, sent, now);
   const configure = (overrides?: Partial<TryOnConfig>) =>
     config.get.mockReturnValue({ tryOn: settings(overrides) });
 
@@ -123,6 +126,29 @@ describe('TryOnService', () => {
         generate({ ...body, personImageDataUrl: toDataUrl(oversized) }),
       ).rejects.toMatchObject({ code: 'IMAGE_TOO_LARGE', status: 413 });
       expect(provider.generate).not.toHaveBeenCalled();
+    });
+
+    it('sends a whole look as the person and every garment, in order', async () => {
+      const look = {
+        personImageDataUrl: body.personImageDataUrl,
+        garmentImageDataUrls: [
+          body.garmentImageDataUrl,
+          toDataUrl(await syntheticPhoto({ width: 80, height: 120 })),
+          toDataUrl(await syntheticPhoto({ width: 60, height: 60 })),
+        ],
+      };
+
+      await generate(look);
+
+      const [sent] = provider.generate.mock.calls[0];
+      expect(sent.garments).toHaveLength(3);
+      expect(idempotency.begin).toHaveBeenCalledWith(
+        user.id,
+        key,
+        'try-on',
+        look,
+        expect.any(Number),
+      );
     });
 
     it('refuses a photo that cannot be decoded, gives the quota back and leaves the key free', async () => {
@@ -199,7 +225,7 @@ describe('TryOnService', () => {
       });
 
       const [sent] = provider.generate.mock.calls[0];
-      for (const photo of [sent.person, sent.garment]) {
+      for (const photo of [sent.person, ...sent.garments]) {
         expect(photo.mediaType).toBe('image/jpeg');
         expect(Buffer.from(photo.bytes).includes(marker)).toBe(false);
         expect(await inspectPhoto(photo.bytes)).toMatchObject({

@@ -485,22 +485,49 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "personImageDataUrl": {
-                    "type": "string",
-                    "maxLength": 8389120
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "personImageDataUrl": {
+                        "type": "string",
+                        "maxLength": 20972544
+                      },
+                      "garmentImageDataUrl": {
+                        "type": "string",
+                        "maxLength": 20972544
+                      }
+                    },
+                    "required": [
+                      "personImageDataUrl",
+                      "garmentImageDataUrl"
+                    ],
+                    "additionalProperties": false
                   },
-                  "garmentImageDataUrl": {
-                    "type": "string",
-                    "maxLength": 8389120
+                  {
+                    "type": "object",
+                    "properties": {
+                      "personImageDataUrl": {
+                        "type": "string",
+                        "maxLength": 20972544
+                      },
+                      "garmentImageDataUrls": {
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 20972544
+                        }
+                      }
+                    },
+                    "required": [
+                      "personImageDataUrl",
+                      "garmentImageDataUrls"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "personImageDataUrl",
-                  "garmentImageDataUrl"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }

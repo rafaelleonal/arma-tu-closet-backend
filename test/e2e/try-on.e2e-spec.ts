@@ -195,10 +195,40 @@ describe('Fitting room', () => {
       }).expect(200);
 
       const [sent] = editor.generate.mock.calls[0];
-      for (const photo of [sent.person, sent.garment]) {
+      for (const photo of [sent.person, ...sent.garments]) {
         expect(Buffer.from(photo.bytes).includes(marker)).toBe(false);
         expect((await inspectPhoto(photo.bytes)).hasMetadata).toBe(false);
       }
+    });
+  });
+
+  describe('a whole look', () => {
+    it('goes as one picture with the person first and up to four garments', async () => {
+      const { token } = await person();
+      const garment = toDataUrl(await syntheticPhoto({ width: 90 }));
+
+      await tryOn(token, key(), {
+        personImageDataUrl: photos.personImageDataUrl,
+        garmentImageDataUrls: [garment, garment, garment],
+      }).expect(200);
+
+      const [sent] = editor.generate.mock.calls[0];
+      expect(sent.garments).toHaveLength(3);
+    });
+
+    it('refuses five garments, or both shapes at once, before anything is sent', async () => {
+      const { token } = await person();
+      const garment = photos.garmentImageDataUrl;
+
+      await tryOn(token, key(), {
+        personImageDataUrl: photos.personImageDataUrl,
+        garmentImageDataUrls: [garment, garment, garment, garment, garment],
+      }).expect(400);
+      await tryOn(token, key(), {
+        ...photos,
+        garmentImageDataUrls: [garment],
+      }).expect(400);
+      expect(editor.generate).not.toHaveBeenCalled();
     });
   });
 
@@ -354,7 +384,7 @@ describe('Fitting room', () => {
       ],
       [
         'a body over the limit of the route',
-        toDataUrl(Buffer.alloc(3 * MAX_TRY_ON_IMAGE_BYTES)),
+        toDataUrl(Buffer.alloc(6 * MAX_TRY_ON_IMAGE_BYTES)),
         'PAYLOAD_TOO_LARGE',
         413,
       ],

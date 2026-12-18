@@ -16,6 +16,7 @@ import {
   TRY_ON_INPUT_MAX_SIDE,
   TRY_ON_OUTPUT_MAX_SIDE,
   tryOnOutput,
+  garmentsOf,
   type CleanImage,
   type TryOnRequest,
   type TryOnResponse,
@@ -89,9 +90,8 @@ export class TryOnService {
       body.personImageDataUrl,
       MAX_TRY_ON_IMAGE_BYTES,
     );
-    const garment = parseImageDataUrl(
-      body.garmentImageDataUrl,
-      MAX_TRY_ON_IMAGE_BYTES,
+    const garments = garmentsOf(body).map((dataUrl) =>
+      parseImageDataUrl(dataUrl, MAX_TRY_ON_IMAGE_BYTES),
     );
 
     // No answer is ever kept, so a claim here is always a fresh one: a key
@@ -113,7 +113,10 @@ export class TryOnService {
 
     const attempt = await this.attempt(
       settings,
-      { person: person.bytes, garment: garment.bytes },
+      {
+        person: person.bytes,
+        garments: garments.map((garment) => garment.bytes),
+      },
       reservation,
     );
     await this.quietly('USAGE_SETTLE_FAILED', () =>
@@ -143,16 +146,17 @@ export class TryOnService {
 
   private async attempt(
     settings: TryOnConfig,
-    photos: { person: Uint8Array; garment: Uint8Array },
+    photos: { person: Uint8Array; garments: Uint8Array[] },
     reservation: Reservation,
   ): Promise<Attempt> {
-    let clean: { person: CleanImage; garment: CleanImage };
+    let clean: { person: CleanImage; garments: CleanImage[] };
     try {
-      const [person, garment] = await Promise.all([
-        this.sanitizer.sanitize(photos.person, TRY_ON_INPUT_MAX_SIDE),
-        this.sanitizer.sanitize(photos.garment, TRY_ON_INPUT_MAX_SIDE),
-      ]);
-      clean = { person, garment };
+      const [person, ...garments] = await Promise.all(
+        [photos.person, ...photos.garments].map((bytes) =>
+          this.sanitizer.sanitize(bytes, TRY_ON_INPUT_MAX_SIDE),
+        ),
+      );
+      clean = { person, garments };
     } catch (error) {
       // Nothing was sent, so nothing is charged and the key stays free.
       if (!(error instanceof UnreadableImageError))
