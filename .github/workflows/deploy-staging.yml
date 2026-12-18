@@ -14,6 +14,10 @@ on:
         description: Assign the sole existing fitting tester 20 daily tries
         type: boolean
         default: false
+      extend_beta_month:
+        description: Extend the verified daily tester to 620 fittings until next UTC month
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -97,6 +101,12 @@ jobs:
         run: |
           gcloud run jobs execute "$MIGRATION_JOB" --region "$REGION" --wait \
             --args=exec,prisma,db,execute,--file,prisma/enable-beta-fittings.sql
+
+      - name: Verify the daily tester and apply a temporary monthly fitting allowance
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.extend_beta_month
+        run: |
+          gcloud run jobs execute "$MIGRATION_JOB" --region "$REGION" --wait \
+            --args=exec,prisma,db,execute,--file,prisma/extend-beta-month.sql
 
       - name: Deploy the API
         run: |

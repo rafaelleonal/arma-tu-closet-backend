@@ -123,6 +123,7 @@ describe('AI limits and permissions, with the runtime role on a real database', 
 
   describe('Staging fitting allowance', () => {
     const grant = readFileSync('prisma/enable-beta-fittings.sql', 'utf8');
+    const extend = readFileSync('prisma/extend-beta-month.sql', 'utf8');
     const attempt = (id: string, time: Date = now) =>
       usage.reserve(
         id,
@@ -154,6 +155,91 @@ describe('AI limits and permissions, with the runtime role on a real database', 
           )
         ).rows,
       ).toEqual([]);
+    });
+    it('requires the same sole active holder and never lets the runtime grant credit', async () => {
+      await expect(owner.query(extend)).rejects.toThrow();
+      const tester = await trial();
+      await expect(owner.query(extend)).rejects.toThrow();
+      await owner.query(grant);
+      await expect(
+        prisma.$executeRaw`UPDATE users SET try_on_monthly_limit=620, try_on_monthly_until=now()`,
+      ).rejects.toThrow();
+      await owner.query(
+        'UPDATE users SET deletion_requested_at=now() WHERE id=$1',
+        [tester],
+      );
+      await expect(owner.query(extend)).rejects.toThrow();
+      await owner.query(
+        'UPDATE users SET deletion_requested_at=NULL WHERE id=$1',
+        [tester],
+      );
+      await trial();
+      await expect(owner.query(extend)).rejects.toThrow();
+    });
+    it('keeps the existing counters, limits concurrent usage and expires at the UTC boundary', async () => {
+      const tester = await trial();
+      await owner.query(grant);
+      await owner.query(extend);
+      await owner.query(extend);
+      const other = await newUser();
+      const ai = policy({ dailyLimit: 10 });
+      ai.tryOn.monthlyLimit = 40;
+      const windows = usageWindows('try-on', ai, now);
+      const reserve = (id: string) => usage.reserve(id, windows, [], 0);
+      const assigned = await owner.query(
+        `SELECT try_on_monthly_until = (date_trunc('month',now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC' AS expires
+         FROM users WHERE try_on_monthly_limit IS NOT NULL`,
+      );
+      expect(assigned.rows).toEqual([{ expires: true }]);
+      for (const id of [tester, other]) {
+        await owner.query(
+          "INSERT INTO ai_usage(user_id,function,period,used,expires_at) VALUES ($1,'try-on',$2,40,now()+interval '1 day')",
+          [id, windows[2].period],
+        );
+      }
+      const monthDenied = { kind: 'usage', window: { kind: 'month' } };
+      expect(await reserve(other)).toMatchObject(monthDenied);
+      expect(await reserve(tester)).toBeNull();
+      await owner.query(
+        'UPDATE ai_usage SET used=618 WHERE user_id=$1 AND period=$2',
+        [tester, windows[2].period],
+      );
+      const racers = await Promise.all(
+        Array.from({ length: 6 }, () => reserve(tester)),
+      );
+      expect(racers.filter((r) => r === null)).toHaveLength(1);
+      expect(await usageRow(tester, windows[2].period, 'try-on')).toEqual({
+        used: 618,
+        reserved: 2,
+      });
+      expect(await reserve(tester)).toMatchObject(monthDenied);
+      await owner.query(
+        "UPDATE users SET try_on_monthly_until=now()-interval '1 second' WHERE id=$1",
+        [tester],
+      );
+      await owner.query(
+        'UPDATE ai_usage SET used=40 WHERE user_id=$1 AND period=$2',
+        [tester, windows[2].period],
+      );
+      expect(await reserve(tester)).toMatchObject(monthDenied);
+    });
+    it('still enforces the fitting spend cap during the allowance', async () => {
+      const tester = await trial();
+      await owner.query(grant);
+      await owner.query(extend);
+      const ai = policy({ tryOnDailyMicroUsd: 1 });
+      expect(
+        await usage.reserve(
+          tester,
+          usageWindows('try-on', ai, now),
+          spendPeriods(ai, now, 'try-on'),
+          2,
+        ),
+      ).toMatchObject({
+        kind: 'spend',
+        period: { period: 'try-on:day:2026-11-11' },
+      });
+      expect(await usageRow(tester, 'month:2026-11', 'try-on')).toBeUndefined();
     });
     it('applies only to the sole tester and only to the daily fitting window', async () => {
       const tester = await trial();

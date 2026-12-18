@@ -220,6 +220,8 @@ La regla: una clave nunca paga una segunda generación. Queda gastada en cuanto 
 | Reserva por imagen | 0.30 USD | `TRY_ON_RESERVE_MICROUSD` |
 | Espera al editor | 120 s (entre 5 y 280) | `TRY_ON_TIMEOUT_MS` |
 
+En pruebas hay una [ampliación temporal por cuenta](docs/staging.md#cuota-personal-del-probador-en-la-beta) para el probador. El límite de imágenes no aumenta el presupuesto.
+
 Los 3 MiB salen de medir fotos sintéticas de 1536 px: un JPEG de calidad 90 ocupa entre 0.4 y 1.2 MiB aun con mucho ruido, y el peor caso posible (ruido puro, calidad 95) 2.3 MiB. Los 1.5 MiB del análisis de prendas alcanzan para una foto normal a calidad 90, pero sin margen. Un PNG de una foto de ese tamaño ocupa de 4 a 6 MiB y no cabe: la app debe enviar JPEG o WebP ya reducidos. Hoy no reduce, así que una foto de 12 MP recién tomada (2 a 4 MiB) puede responder `IMAGE_TOO_LARGE`.
 
 El probador gasta del tope general de IA y además de uno propio, más pequeño: una imagen cuesta decenas de veces lo que una respuesta de texto y no debe agotar lo que necesitan las otras funciones. La reserva de 0.30 USD es un supuesto conservador, sin medir: cubre unas 10 000 fichas de imagen de salida a 30 USD por millón, el precio de lista de los dos candidatos.

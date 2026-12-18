@@ -223,3 +223,13 @@ ambigüedad falla sin cambios. No lee ni imprime fotos o identificadores en el f
 No se ejecuta en despliegues automáticos. Para revocarla, el administrador devuelve
 `users.try_on_daily_limit` a NULL para esa cuenta. Solo cambia el máximo diario
 UTC del probador, sin reiniciar contadores, topes mensuales ni presupuestos.
+
+Por separado, `extend_beta_month` ejecuta [la ampliación temporal](../prisma/extend-beta-month.sql)
+solo desde `main` y con activación manual. Repite la comprobación de unicidad y
+exige que la misma cuenta ya tenga el máximo de 20 al día. Permite 620 imágenes
+en el mes UTC en curso, incluidas las ya usadas. El día 1 a las 00:00 UTC
+vuelve a aplicar la cuota mensual configurada (40) sin otra publicación. Repetir
+la operación en el mismo mes no acumula tiempo. Para revocarla antes, el
+administrador puede poner ambos campos mensuales a NULL. La API no puede
+concederla. Se mantienen el ritmo por minuto y los presupuestos compartidos
+del probador (1.50 USD al día y 6 USD al mes) y de la IA en general.
